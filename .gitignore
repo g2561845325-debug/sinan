@@ -1,0 +1,59 @@
+# See https://help.github.com/articles/ignoring-files/ for more about ignoring files.
+
+# dependencies
+/node_modules
+/apps/*/node_modules
+/.pnp
+.pnp.*
+.yarn/*
+!.yarn/patches
+!.yarn/plugins
+!.yarn/releases
+!.yarn/versions
+
+# testing
+/coverage
+/test-results
+/playwright-report
+
+# next.js
+/.next/
+/apps/*/.next/
+/out/
+
+# production
+/build
+/apps/*/build
+/apps/*/dist
+/apps/*/.build
+/apps/*/.expo
+/apps/*/ios
+/apps/*/test-results
+
+# misc
+.DS_Store
+*.pem
+
+# debug
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+.pnpm-debug.log*
+*.log
+
+# env files (can opt-in for committing if needed)
+.env*
+
+# vercel
+.vercel
+
+# typescript
+*.tsbuildinfo
+next-env.d.ts
+.worktrees/
+
+# mavis (local AI assistant runtime)
+.mavis/
+
+# opencode (local AI coding tool runtime)
+.opencode/
