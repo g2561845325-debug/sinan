@@ -1,14 +1,17 @@
 "use client"
 
 import { useParams } from "next/navigation"
-import { useState } from "react"
+import { useEffect, useState } from "react"
 import { toast } from "sonner"
 
+import { CompanyLogo } from "@/components/company/company-logo"
 import { WebButton } from "@/components/ui/web-button"
 import { Textarea } from "@/components/ui/textarea"
+import type { CompanyListItem } from "@/lib/types"
 
 export default function PromiseSubmissionPage() {
   const { id } = useParams<{ id: string }>()
+  const [company, setCompany] = useState<CompanyListItem | null>(null)
   const [category, setCategory] = useState("薪酬")
   const [promiseText, setPromiseText] = useState("")
   const [promiseDate, setPromiseDate] = useState("")
@@ -17,6 +20,14 @@ export default function PromiseSubmissionPage() {
   const [evidenceType, setEvidenceType] = useState("offer")
   const [evidenceReference, setEvidenceReference] = useState("")
   const [submitting, setSubmitting] = useState(false)
+
+  useEffect(() => {
+    let active = true
+    fetch(`/api/companies/${id}`).then(async (response) => response.ok ? response.json() as Promise<{ company: CompanyListItem }> : null)
+      .then((result) => { if (active && result) setCompany(result.company) })
+      .catch(() => {})
+    return () => { active = false }
+  }, [id])
 
   async function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -54,6 +65,7 @@ export default function PromiseSubmissionPage() {
   return (
     <main className="mx-auto w-full max-w-2xl px-4 py-8 sm:px-6">
       <header className="border-b border-border pb-5">
+        {company ? <div className="mb-5 flex items-center gap-3"><CompanyLogo name={company.name} website={company.website} logoUrl={company.logoUrl} /><span className="text-sm font-semibold">{company.name}</span></div> : null}
         <p className="text-sm font-semibold text-primary">承诺记录</p>
         <h1 className="mt-2 text-2xl font-semibold text-foreground">记录承诺与实际结果</h1>
         <p className="mt-2 text-sm leading-6 text-muted-foreground">

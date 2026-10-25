@@ -3,6 +3,8 @@ import { ChevronLeft, ChevronRight } from "lucide-react"
 import { notFound } from "next/navigation"
 
 import { ReviewCard } from "@/components/review/review-card"
+import { CompanyLogo } from "@/components/company/company-logo"
+import { ReviewDiscussionThread } from "@/components/review/review-discussion-thread"
 import { ErrorState } from "@/components/common/error-state"
 import { Card, CardContent } from "@/components/ui/card"
 import { WebButton } from "@/components/ui/web-button"
@@ -42,15 +44,16 @@ export default async function ReviewDetailPage({
 
   return (
     <section className="mx-auto flex w-full max-w-section flex-col gap-5 px-4 py-8 pb-24 sm:px-6">
-      <div className="glass-panel sticky top-12 z-sticky flex items-center gap-3 rounded-2xl p-3">
+      <div className="glass-panel sticky top-12 z-sticky flex items-center gap-3 rounded-lg p-3">
         <WebButton asChild variant="ghost">
           <Link href={`/company/${id}`}>
           <ChevronLeft />
           返回公司评价流
           </Link>
         </WebButton>
+        <CompanyLogo name={company.name} website={company.website} logoUrl={company.logoUrl} />
         <p className="flex flex-wrap gap-x-2.5 gap-y-1 text-sm text-muted-foreground">
-          <span>{company.shortName}</span>
+          <strong className="text-foreground">{company.name}</strong>
           <span>{company.industry}</span>
           <span>{company.city}</span>
         </p>
@@ -65,11 +68,7 @@ export default async function ReviewDetailPage({
         </CardContent>
       </Card>
 
-      <Card id="followups" className="border border-border/60">
-        <CardContent className="p-4 text-sm text-muted-foreground">
-          首发 Beta 暂不开放公开追问；你仍可举报不实或泄露身份的信息。
-        </CardContent>
-      </Card>
+      <ReviewDiscussionThread reviewId={review.id} companyId={company.id} />
 
       <div className="grid gap-3 sm:grid-cols-2">
         {prevReview ? (

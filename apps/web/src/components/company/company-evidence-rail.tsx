@@ -52,14 +52,15 @@ export function CompanyEvidenceRail({ company }: { company: CompanyListItem }) {
         </div>
         <p className="mt-3 text-sm font-medium">{company.cbti?.title ?? "样本积累中"}</p>
         {company.cbti?.summary ? <p className="mt-2 text-sm leading-relaxed text-muted-foreground">{company.cbti.summary}</p> : null}
+        <p className="mt-2 text-xs leading-5 text-muted-foreground">基于至少 5 条公开且包含工作方式问卷的评价归纳，不代表公司官方人格或所有团队。</p>
         {company.cbti ? (
-          <div className="mt-4 grid grid-cols-2 gap-3 text-sm text-muted-foreground">
-            <span>节奏 · {company.cbti.axes.pace === "R" ? "快" : "稳"}</span>
-            <span>管理 · {company.cbti.axes.management === "P" ? "流程" : "弹性"}</span>
-            <span>成长 · {company.cbti.axes.growth === "G" ? "成长" : "稳定"}</span>
-            <span>协作 · {company.cbti.axes.collaboration === "C" ? "协作" : "独立"}</span>
+          <div className="mt-4 grid grid-cols-2 gap-2 text-sm">
+            <span className="border-l-2 border-primary pl-3">节奏 <strong>{company.cbti.axes.pace === "R" ? "快" : "稳"}</strong></span>
+            <span className="border-l-2 border-primary pl-3">管理 <strong>{company.cbti.axes.management === "P" ? "流程" : "弹性"}</strong></span>
+            <span className="border-l-2 border-primary pl-3">成长 <strong>{company.cbti.axes.growth === "G" ? "成长" : "稳定"}</strong></span>
+            <span className="border-l-2 border-primary pl-3">协作 <strong>{company.cbti.axes.collaboration === "C" ? "协作" : "独立"}</strong></span>
           </div>
-        ) : null}
+        ) : <p className="mt-3 text-sm leading-6 text-muted-foreground">还没有足够的结构化匿名评价，因此暂不推断类型。你可以先查看公开资料和已有评价。</p>}
       </section>
 
       <section className="py-6">

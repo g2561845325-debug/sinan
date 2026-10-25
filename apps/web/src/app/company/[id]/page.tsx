@@ -4,6 +4,7 @@ import { notFound } from "next/navigation"
 
 import { CompanyDecisionInsights } from "@/components/company/company-decision-insights"
 import { CompanyEvidenceRail } from "@/components/company/company-evidence-rail"
+import { CompanyLogo } from "@/components/company/company-logo"
 import { CompanyReviewFeed } from "@/components/company/company-review-feed"
 import { CompanyRating, companyDisplayScore } from "@/components/company/company-rating"
 import { DepartmentInsights } from "@/components/company/department-insights"
@@ -77,9 +78,7 @@ export default async function CompanyPage({ params }: { params: Promise<{ id: st
       <header className="rounded-lg border border-border bg-card px-5 pt-6 shadow-[0_2px_8px_rgba(20,29,34,0.04)] sm:px-8 sm:pt-8">
         <div className="flex flex-col gap-6 pb-6 lg:flex-row lg:items-start lg:justify-between lg:gap-10">
           <div className="flex min-w-0 items-start gap-4 sm:gap-5">
-            <div className="grid size-14 shrink-0 place-items-center rounded-lg border border-border bg-[#edf4f0] text-xl font-semibold text-[#245d4b] sm:size-16" aria-hidden="true">
-              {(company.shortName ?? company.name).slice(0, 1)}
-            </div>
+            <CompanyLogo name={company.shortName ?? company.name} website={company.website} logoUrl={company.logoUrl} large />
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2"><h1 className="text-2xl font-semibold leading-tight text-foreground sm:text-3xl">{company.name}</h1>{isDemoCompanyId(company.id) ? <span className="border border-border px-2 py-1 text-xs font-medium text-muted-foreground">演示</span> : null}</div>
               <p className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted-foreground">
@@ -131,8 +130,9 @@ export default async function CompanyPage({ params }: { params: Promise<{ id: st
             {reviewCount > 0 ? <><DepartmentInsights insights={departmentInsights} /><PromiseRecords companyId={company.id} /><SentimentTrend companyId={company.id} companyName={company.name} /></> : null}
           </div>
         </div>
-        {reviewCount > 0 ? <CompanyEvidenceRail company={company} /> : (
-          <aside className="order-first min-w-0 self-start border-b border-border pb-6 min-[1200px]:order-last min-[1200px]:border-b-0 min-[1200px]:border-l min-[1200px]:pl-6" aria-label="公司公开资料">
+        <div className="order-first min-w-0 self-start min-[1200px]:order-last">
+          <CompanyEvidenceRail company={company} />
+          <aside className="border-t border-border py-6" aria-label="公司公开资料">
             <h2 className="text-lg font-semibold">公司资料</h2>
             <dl className="mt-4 divide-y divide-border border-y border-border text-sm">
               {[["行业", company.industry], ["城市", company.city], ["规模", company.size], ["企业名称", company.registeredName]].filter((item): item is string[] => Boolean(item[1])).map(([label, value]) => (
@@ -142,7 +142,7 @@ export default async function CompanyPage({ params }: { params: Promise<{ id: st
             {factSource ? <a href={factSource} target="_blank" rel="noopener noreferrer" className="mt-4 inline-flex min-h-11 items-center gap-1 text-sm font-medium text-primary-deep hover:underline">查看资料来源 <ArrowUpRight className="size-4" aria-hidden="true" /></a> : null}
             <p className="mt-2 text-xs leading-5 text-muted-foreground">公开资料用于识别公司，不参与在场评分。</p>
           </aside>
-        )}
+        </div>
       </div>
 
       </div>

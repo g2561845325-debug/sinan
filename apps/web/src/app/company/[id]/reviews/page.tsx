@@ -3,6 +3,8 @@ import { ChevronLeft } from "lucide-react"
 import { notFound } from "next/navigation"
 
 import { CompanyReviewFeed } from "@/components/company/company-review-feed"
+import { CompanyLogo } from "@/components/company/company-logo"
+import { CompanyEvidenceRail } from "@/components/company/company-evidence-rail"
 import { EmptyState } from "@/components/common/state-blocks"
 import { ErrorState } from "@/components/common/error-state"
 import { WebButton } from "@/components/ui/web-button"
@@ -34,17 +36,15 @@ export default async function CompanyReviewsPage({ params }: { params: Promise<{
             返回公司页
             </Link>
           </WebButton>
-          <p className="text-sm text-muted-foreground">{company.name}</p>
-          <h1 className="mt-2 text-3xl font-semibold tracking-tight">公司评价阅读区</h1>
+          <div className="mt-2 flex items-center gap-3"><CompanyLogo name={company.name} website={company.website} logoUrl={company.logoUrl} large /><div><p className="text-sm text-muted-foreground">{company.industry} · {company.city}</p><h1 className="text-2xl font-semibold sm:text-3xl">{company.name}的评价</h1></div></div>
           <p className="mt-3 text-muted-foreground">高赞真实体验、低分体验与风险评价统一按匿名保护规则展示。</p>
         </div>
         <WebButton asChild><Link href="/submit/review">发布评价</Link></WebButton>
       </div>
-      {mappedReviews.length === 0 ? (
-        <EmptyState />
-      ) : (
-        <CompanyReviewFeed companyId={company.id} reviews={mappedReviews} />
-      )}
+      <div className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_260px]">
+        {mappedReviews.length === 0 ? <EmptyState /> : <CompanyReviewFeed companyId={company.id} reviews={mappedReviews} />}
+        <CompanyEvidenceRail company={company} />
+      </div>
     </section>
   )
 }
