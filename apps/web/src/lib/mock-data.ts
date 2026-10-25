@@ -740,6 +740,7 @@ export const reviewDiscussions: ReviewDiscussionItem[] = [
     type: "supplement",
     authorRole: "current_employee",
     authorLabel: "加班加麻了",
+    verifiedForCompany: true,
     content: "现在研发这边每周会同步一次优先级，临时变化还是有，但比去年少一些。最好问清楚你要去的具体小组。",
     createdAt: "2026-05-23",
     usefulCount: 46,

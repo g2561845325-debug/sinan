@@ -146,6 +146,7 @@ export type ReviewDiscussionItem = {
     | "contractor"
     | "anonymous"
   authorLabel: string
+  verifiedForCompany?: boolean
   content: string
   maskedContent?: string
   createdAt: string

@@ -45,10 +45,15 @@ export type CommunityInsight = {
   companyId: string
   companyName: string
   discussionId: string
+  reviewId: string
   type: ReviewDiscussionItem["type"]
+  authorRole: ReviewDiscussionItem["authorRole"]
   authorLabel: string
+  verifiedForCompany: boolean
   content: string
+  createdAt: string
   usefulCount: number
+  replyCount: number
   tags: string[]
 }
 
@@ -165,10 +170,15 @@ export function getCommunityInsights(companies: Company[], discussions: ReviewDi
       companyId: item.companyId,
       companyName: companyNames.get(item.companyId) ?? item.companyId,
       discussionId: item.id,
+      reviewId: item.reviewId,
       type: item.type,
+      authorRole: item.authorRole,
       authorLabel: item.authorLabel,
+      verifiedForCompany: Boolean(item.verifiedForCompany),
       content: item.maskedContent || item.content,
+      createdAt: item.createdAt,
       usefulCount: item.usefulCount,
+      replyCount: item.replyCount ?? 0,
       tags: item.tags ?? [],
     }))
 }

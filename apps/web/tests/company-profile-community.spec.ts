@@ -25,6 +25,15 @@ test("public feed connects voting and discussion links to real review routes", a
       jobTitle: "产品经理", city: "北京", authorRole: "anonymous", authorLabel: "匿名员工",
       usefulCount: 2, isUsefulByCurrentUser: false, discussionCount: 1,
       status: "visible", createdAt: "2026-10-01T10:00:00.000Z", tags: [],
+      publicAuthor: { label: "匿名员工", role: "anonymous", verificationLevel: "company_email", verifiedForCompany: true },
+    }, {
+      id: "review-former-1", companyId: "10000000-0000-4000-8000-000000000001",
+      title: "离职后的回顾", content: "这是前员工评价。", summary: null,
+      directionScore: "7", recommendToJoin: true, employmentStatus: "former_employee",
+      jobTitle: "设计师", city: "北京", authorRole: "anonymous", authorLabel: "前员工",
+      usefulCount: 1, isUsefulByCurrentUser: false, discussionCount: 0,
+      status: "visible", createdAt: "2026-10-02T10:00:00.000Z", tags: [],
+      publicAuthor: { label: "前员工", role: "anonymous", verificationLevel: "company_email", verifiedForCompany: true },
     }] }),
   }))
   await page.route("**/api/reviews/review-live-1/useful", async (route) => route.fulfill({
@@ -33,9 +42,21 @@ test("public feed connects voting and discussion links to real review routes", a
   }))
   await page.goto("/community")
   await expect(page.getByRole("heading", { name: "团队协作体验" })).toBeVisible()
+  await expect(page.locator("article").filter({ hasText: "团队协作体验" }).getByTitle("在职公司身份已核验")).toContainText("字节跳动员工")
+  await expect(page.locator("article").filter({ hasText: "离职后的回顾" }).getByTitle("在职公司身份已核验")).toHaveCount(0)
   await page.getByRole("button", { name: "点赞，当前 2 次" }).click()
   await expect(page.getByRole("button", { name: "点赞，当前 3 次" })).toHaveAttribute("aria-pressed", "true")
   await expect(page.getByRole("link", { name: "查看 1 条讨论" })).toHaveAttribute("href", /review-live-1#followups/)
+})
+
+test("demo feed shows only the sample blue verification and no company type line", async ({ page }) => {
+  await page.route("**/api/reviews?sort=latest&limit=30", async (route) => route.fulfill({ status: 503, body: "unavailable" }))
+  await page.goto("/community")
+  await expect(page.getByText("以下为产品演示讨论")).toBeVisible()
+  const verifiedPost = page.locator("article").filter({ hasText: "现在研发这边每周会同步一次优先级" })
+  await expect(verifiedPost.getByTitle("演示认证样式，非真实身份核验")).toContainText("北辰智造员工")
+  await expect(page.locator("article").getByText(/· 补充/)).toHaveCount(0)
+  await expect(page.locator("article").getByText(/前.*员工/)).toHaveCount(0)
 })
 
 test("review discussion supports moderated posting and useful votes", async ({ page }) => {
