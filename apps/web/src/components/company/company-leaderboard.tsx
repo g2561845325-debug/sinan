@@ -43,17 +43,20 @@ export function CompanyLeaderboard({ year, month, featured }: CompanyLeaderboard
   function slide(direction: -1 | 1) {
     const track = trackRef.current
     if (!track) return
-    track.scrollBy({ left: direction * track.clientWidth * 0.8, behavior: "smooth" })
+    track.scrollBy({
+      left: direction * track.clientWidth * 0.8,
+      behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth",
+    })
   }
 
   return (
-    <section className="mt-8 border-y border-border bg-[#f8f9f8] py-5 dark:bg-card sm:mt-9 sm:py-6" aria-labelledby="company-leaders-heading">
-      <div className="flex flex-wrap items-end justify-between gap-4 px-4 sm:px-5">
+    <section className="mt-6 border-y border-border bg-muted/60 py-4 dark:bg-card sm:mt-7 sm:py-5" aria-labelledby="company-leaders-heading">
+      <div className="flex items-center justify-between gap-2 px-4 sm:gap-4 sm:px-5">
         <div>
           <p className="text-xs font-medium text-emerald-700 dark:text-emerald-400">{selected.label}</p>
           <h2 id="company-leaders-heading" className="mt-1 text-lg font-semibold text-foreground sm:text-xl">{period === "year" ? "年度" : "本月"}公司评分榜</h2>
         </div>
-        <div className="flex items-center gap-3">
+        <div className="flex shrink-0 items-center gap-3">
           <div className="inline-flex rounded-lg border border-border bg-white p-0.5 dark:bg-background" role="group" aria-label="榜单周期">
             {(["year", "month"] as const).map((value) => (
               <button
@@ -65,14 +68,14 @@ export function CompanyLeaderboard({ year, month, featured }: CompanyLeaderboard
               >{value === "year" ? "年度" : "本月"}</button>
             ))}
           </div>
-          <div className="flex items-center gap-1">
+          <div className="hidden items-center gap-1 sm:flex">
             <button type="button" aria-label="上一组公司" title="上一组公司" disabled={!canScroll.left} onClick={() => slide(-1)} className="grid size-9 place-items-center rounded-full border border-border bg-white text-foreground disabled:opacity-35 dark:bg-background"><ChevronLeft className="size-4" /></button>
             <button type="button" aria-label="下一组公司" title="下一组公司" disabled={!canScroll.right} onClick={() => slide(1)} className="grid size-9 place-items-center rounded-full border border-border bg-white text-foreground disabled:opacity-35 dark:bg-background"><ChevronRight className="size-4" /></button>
           </div>
         </div>
       </div>
 
-      <p className="mt-2 px-4 text-xs text-muted-foreground sm:px-5">
+      <p className="mt-1 px-4 text-xs text-muted-foreground sm:px-5">
         {ranked ? `按本${period === "year" ? "年度" : "月"}公开评价的平均分排序，每家公司至少 3 条评价。` : `${period === "year" ? "年度" : "本月"}榜单尚待更多公开评价，先看看这些公司。`}
       </p>
 
@@ -80,22 +83,22 @@ export function CompanyLeaderboard({ year, month, featured }: CompanyLeaderboard
         <div
           ref={trackRef}
           onScroll={updateScroll}
-          className="mt-4 flex snap-x snap-mandatory gap-3 overflow-x-auto overscroll-x-contain px-4 pb-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden sm:px-5"
+          className="mt-3 flex snap-x snap-mandatory gap-3 overflow-x-auto overscroll-x-contain px-4 pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden sm:px-5"
           aria-label={ranked ? "公司评分排行" : "更多公司"}
         >
           {cards.map((company, index) => (
             <Link
               key={company.id}
               href={`/company/${company.id}`}
-              className="group flex min-h-44 w-[248px] shrink-0 snap-start flex-col rounded-lg border border-[#dfe5e2] bg-white p-4 text-foreground shadow-[0_3px_12px_rgba(20,29,34,0.06)] transition-[border-color,box-shadow] hover:border-emerald-700/40 hover:shadow-[0_6px_18px_rgba(20,29,34,0.1)] focus-visible:outline-2 focus-visible:outline-ring dark:border-border dark:bg-background sm:w-[272px]"
+              className="group flex min-h-36 w-[212px] shrink-0 snap-start flex-col rounded-lg border border-border bg-card p-3.5 text-foreground shadow-[0_2px_8px_rgba(20,29,34,0.045)] transition-[border-color,box-shadow,transform] duration-200 ease-[var(--ease-out-quart)] hover:-translate-y-0.5 hover:border-primary/35 hover:shadow-[0_8px_20px_rgba(20,29,34,0.09)] active:translate-y-0 focus-visible:outline-2 focus-visible:outline-ring sm:w-[244px] sm:p-4"
             >
               <div className="flex items-start justify-between gap-3">
                 <CompanyLogo name={company.name} website={company.website} logoUrl={company.logoUrl} />
                 <span className="text-xs font-semibold text-muted-foreground">{ranked ? `#${index + 1}` : "未入榜"}</span>
               </div>
-              <h3 className="mt-3 truncate font-semibold group-hover:underline">{company.name}</h3>
+              <h3 className="mt-2 truncate font-semibold group-hover:underline">{company.name}</h3>
               <p className="mt-0.5 truncate text-xs text-muted-foreground">{company.industry} · {company.city}</p>
-              <div className="mt-auto flex items-center justify-between gap-2 border-t border-border pt-3">
+              <div className="mt-auto flex items-center justify-between gap-2 border-t border-border pt-2">
                 {ranked && company.score !== null ? (
                   <span className="inline-flex items-center gap-1 font-semibold tabular-nums"><Star className="size-4 fill-emerald-700 text-emerald-700" aria-hidden="true" />{company.score.toFixed(1)}<span className="text-xs font-normal text-muted-foreground">/ 5</span></span>
                 ) : <span className="text-xs text-muted-foreground">榜单评分待生成</span>}

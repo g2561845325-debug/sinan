@@ -8,6 +8,8 @@ test("company profile keeps its identity and CBTI context across pages", async (
   await expect(page.locator("header img[src*='company-logos']")).toBeVisible()
   await expect(page.getByTestId("company-cbti-panel")).toContainText("样本积累中")
   await expect(page.getByTestId("company-cbti-panel")).toContainText("至少 5 条")
+  await expect(page.getByRole("heading", { name: "评分分布" })).toHaveCount(0)
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
   await page.getByRole("navigation", { name: "公司信息导航" }).getByRole("link", { name: "评分" }).click()
   await expect(page.getByRole("heading", { name: "字节跳动的评分" })).toBeVisible()
   await expect(page.getByTestId("company-cbti-panel")).toBeVisible()

@@ -13,7 +13,7 @@ export function CompanyEvidenceRail({ company }: { company: CompanyListItem }) {
 
   return (
     <aside className="min-w-0 self-start border-t border-border min-[1200px]:border-l min-[1200px]:border-t-0 min-[1200px]:pl-6" aria-label="公司证据摘要">
-      <section className="border-b border-border py-6 min-[1200px]:pt-0">
+      {hasSamples ? <section className="border-b border-border py-6 min-[1200px]:pt-0">
         <h2 className="text-lg font-semibold">评分分布</h2>
         {hasDistribution ? (
           <>
@@ -31,9 +31,9 @@ export function CompanyEvidenceRail({ company }: { company: CompanyListItem }) {
             </div>
           </>
         ) : <p className="mt-3 text-sm text-muted-foreground">评分样本积累中，暂不展示分布。</p>}
-      </section>
+      </section> : null}
 
-      <section className="border-b border-border py-6" data-testid="company-recommendation-panel">
+      {hasSamples ? <section className="border-b border-border py-6" data-testid="company-recommendation-panel">
         <h2 className="text-lg font-semibold">推荐信号</h2>
         {hasRecommendation ? (
           <div className="mt-3 flex items-baseline gap-3">
@@ -42,9 +42,9 @@ export function CompanyEvidenceRail({ company }: { company: CompanyListItem }) {
           </div>
         ) : <p className="mt-3 text-sm text-muted-foreground">暂无推荐样本</p>}
         <p className="mt-2 text-sm text-muted-foreground">基于已公开的匿名评价，仅反映当前样本。</p>
-      </section>
+      </section> : null}
 
-      <section className="border-b border-border py-6" data-testid="company-cbti-panel">
+      <section className="border-b border-border py-6 first:pt-0" data-testid="company-cbti-panel">
         <div className="flex flex-wrap items-center gap-2">
           <BrainCircuit className="size-4 text-muted-foreground" aria-hidden="true" />
           <h2 className="text-lg font-semibold">公司 MBTI（CBTI）</h2>
@@ -52,7 +52,7 @@ export function CompanyEvidenceRail({ company }: { company: CompanyListItem }) {
         </div>
         <p className="mt-3 text-sm font-medium">{company.cbti?.title ?? "样本积累中"}</p>
         {company.cbti?.summary ? <p className="mt-2 text-sm leading-relaxed text-muted-foreground">{company.cbti.summary}</p> : null}
-        <p className="mt-2 text-xs leading-5 text-muted-foreground">基于至少 5 条公开且包含工作方式问卷的评价归纳，不代表公司官方人格或所有团队。</p>
+        {company.cbti ? <p className="mt-2 text-xs leading-5 text-muted-foreground">基于至少 5 条公开且包含工作方式问卷的评价归纳，不代表公司官方人格或所有团队。</p> : null}
         {company.cbti ? (
           <div className="mt-4 grid grid-cols-2 gap-2 text-sm">
             <span className="border-l-2 border-primary pl-3">节奏 <strong>{company.cbti.axes.pace === "R" ? "快" : "稳"}</strong></span>
@@ -60,14 +60,14 @@ export function CompanyEvidenceRail({ company }: { company: CompanyListItem }) {
             <span className="border-l-2 border-primary pl-3">成长 <strong>{company.cbti.axes.growth === "G" ? "成长" : "稳定"}</strong></span>
             <span className="border-l-2 border-primary pl-3">协作 <strong>{company.cbti.axes.collaboration === "C" ? "协作" : "独立"}</strong></span>
           </div>
-        ) : <p className="mt-3 text-sm leading-6 text-muted-foreground">还没有足够的结构化匿名评价，因此暂不推断类型。你可以先查看公开资料和已有评价。</p>}
+        ) : <p className="mt-2 text-sm leading-6 text-muted-foreground">需至少 5 条包含工作方式问卷的公开评价。当前样本不足，暂不推断类型。</p>}
       </section>
 
-      <section className="py-6">
+      {hasSamples ? <section className="py-6">
         <h2 className="flex items-center gap-2 text-lg font-semibold"><ShieldCheck className="size-4 text-muted-foreground" aria-hidden="true" />匿名评价</h2>
         <p className="mt-3 text-sm text-muted-foreground">审核通过后公开展示。</p>
         <Link href="/legal/privacy" className="mt-1 inline-flex min-h-11 items-center gap-1 text-sm font-medium hover:underline">隐私政策 <ArrowUpRight className="size-4" aria-hidden="true" /></Link>
-      </section>
+      </section> : null}
     </aside>
   )
 }

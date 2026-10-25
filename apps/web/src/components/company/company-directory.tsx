@@ -40,32 +40,34 @@ export function CompanyDirectory({ leaderboard }: { leaderboard: CompanyLeaderbo
 
   return (
     <div data-testid="company-directory">
-      <div className="grid gap-3 rounded-lg border border-border bg-card p-4 sm:p-5 lg:grid-cols-[minmax(0,1fr)_auto]">
+      <div className="grid gap-3 rounded-lg border border-border bg-card p-3 shadow-[0_2px_10px_rgba(20,29,34,0.035)] sm:p-4 lg:grid-cols-[minmax(0,1fr)_auto]">
         <SolidSearchInput value={query} onChange={setQuery} />
-        <div className="flex flex-wrap items-center gap-3 text-sm">
-        <label className="flex items-center gap-2 text-muted-foreground">
-          城市
+        <div className="flex min-w-0 items-center gap-3 overflow-x-auto pb-0.5 text-sm [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+        <label className="flex shrink-0 items-center gap-2 text-muted-foreground">
+          <span className="hidden sm:inline">城市</span>
           <select
+            aria-label="城市"
             value={city}
             onChange={(event) => setCity(event.target.value)}
-            className="h-12 max-w-36 rounded-lg border border-input bg-card px-3 font-medium text-foreground focus-visible:outline-2 focus-visible:outline-ring"
+            className="h-10 max-w-36 rounded-md border border-input bg-card px-3 font-medium text-foreground focus-visible:outline-2 focus-visible:outline-ring"
           >
             {cities.map((item) => <option key={item} value={item}>{item}</option>)}
           </select>
         </label>
-        <label className="flex items-center gap-2 text-muted-foreground">
-          排序
+        <label className="flex shrink-0 items-center gap-2 text-muted-foreground">
+          <span className="hidden sm:inline">排序</span>
           <select
+            aria-label="排序"
             value={sort}
             onChange={(event) => setSort(event.target.value as SortMode)}
-            className="h-12 rounded-lg border border-input bg-card px-3 font-medium text-foreground focus-visible:outline-2 focus-visible:outline-ring"
+            className="h-10 rounded-md border border-input bg-card px-3 font-medium text-foreground focus-visible:outline-2 focus-visible:outline-ring"
           >
             <option value="reviews">评价最多</option>
             <option value="score">评分最高</option>
             <option value="recent">最近收录</option>
           </select>
         </label>
-        <label className="inline-flex min-h-11 items-center gap-2 text-sm text-foreground">
+        <label className="inline-flex min-h-10 shrink-0 items-center gap-2 whitespace-nowrap text-sm text-foreground">
           <input type="checkbox" checked={ratedOnly} onChange={(event) => setRatedOnly(event.target.checked)} className="size-4 accent-primary" />
           只看有评价
         </label>
@@ -77,9 +79,9 @@ export function CompanyDirectory({ leaderboard }: { leaderboard: CompanyLeaderbo
       {loading ? <div className="mt-5"><CompanyListSkeleton /></div> : error && !companies.length ? (
         <div className="border-y border-border py-8 text-sm text-muted-foreground" role="status">公司数据暂时不可用，请稍后再试。<button type="button" className="ml-3 min-h-11 px-3 font-medium text-foreground underline" onClick={() => void refetch()}>重试</button></div>
       ) : <>
-      <p className="py-5 text-sm text-muted-foreground" aria-live="polite">找到 {filteredCompanies.length} 家公司 · {filteredCompanies.filter((company) => (company.reviewCount ?? 0) > 0).length} 家有评价</p>
+      <p className="py-4 text-sm text-muted-foreground" aria-live="polite">找到 {filteredCompanies.length} 家公司 · {filteredCompanies.filter((company) => (company.reviewCount ?? 0) > 0).length} 家有评价</p>
       {filteredCompanies.length ? (
-        <div className="grid gap-5 sm:gap-6 lg:grid-cols-2">
+        <div className="grid gap-4 sm:gap-5 lg:grid-cols-2">
           {filteredCompanies.map((company) => (
             <CompanyCard key={company.id} company={company} />
           ))}

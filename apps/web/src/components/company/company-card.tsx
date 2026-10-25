@@ -21,7 +21,7 @@ export function CompanyCard({ company, variant = "directory" }: { company: Compa
     <Link
       href={`/company/${company.id}`}
       data-testid={isFeed ? "company-feed-item" : "company-directory-item"}
-      className={`group flex min-w-0 flex-col text-foreground transition-[border-color,box-shadow,transform] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring ${isFeed ? "border-b border-border bg-card px-4 py-5 hover:bg-muted-hover sm:px-6" : "min-h-36 rounded-lg border border-[#dfe5e2] bg-white p-4 shadow-[0_3px_14px_rgba(20,29,34,0.09)] hover:-translate-y-0.5 hover:border-emerald-700/45 hover:shadow-[0_9px_24px_rgba(20,29,34,0.13)] dark:border-border dark:bg-card sm:p-5"}`}
+      className={`group flex min-w-0 flex-col text-foreground transition-[border-color,background-color,box-shadow,transform] duration-200 ease-[var(--ease-out-quart)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring ${isFeed ? "border-b border-border bg-card px-4 py-5 hover:bg-muted-hover sm:px-6" : "min-h-36 rounded-lg border border-border bg-card p-4 shadow-[0_2px_10px_rgba(20,29,34,0.055)] hover:-translate-y-0.5 hover:border-primary/40 hover:shadow-[0_10px_24px_rgba(20,29,34,0.11)] active:translate-y-0 active:shadow-[0_2px_10px_rgba(20,29,34,0.055)] sm:p-5"}`}
       aria-label={`查看${displayName}，${score === null ? "暂无评分" : `方向评分 ${score.toFixed(1)} 分（满分 5 分）`}，${reviewCount} 条评价`}
     >
       {isFeed ? <p className="mb-3 text-xs font-medium text-muted-foreground">{isDemoCompanyId(company.id) ? "演示公司" : reviewCount > 0 ? "热门公司" : "新收录公司"}</p> : null}
