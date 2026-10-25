@@ -8,6 +8,9 @@ for (const width of [390, 1440]) {
 
     await page.goto("/companies")
     const directory = page.getByTestId("company-directory")
+    await expect(page.getByRole("heading", { name: "年度公司评分榜" })).toBeVisible()
+    await expect(page.getByLabel("更多公司").getByRole("link").first()).toBeVisible()
+    await page.getByRole("button", { name: "本月", exact: true }).click()
     await expect(page.getByRole("heading", { name: "本月公司评分榜" })).toBeVisible()
     await expect(directory.getByTestId("company-directory-item").first()).toBeVisible()
     await expect(directory.getByTestId("company-directory-item").first()).toContainText("暂无评价")

@@ -3,12 +3,12 @@ import { PenLine } from "lucide-react"
 
 import { CompanyDirectory } from "@/components/company/company-directory"
 import { SolidButton } from "@/components/ui/solid-button"
-import { getMonthlyCompanyLeaders } from "@/lib/server/monthly-company-leaders"
+import { getCompanyLeaderboard } from "@/lib/server/company-leaders"
 
 export const dynamic = "force-dynamic"
 
 export default async function CompaniesPage() {
-  const monthlyLeaders = await getMonthlyCompanyLeaders()
+  const leaderboard = await getCompanyLeaderboard()
   return (
     <section className="min-h-[calc(100vh-160px)] bg-[#f5f6f7] px-4 py-8 dark:bg-background sm:px-8 sm:py-12">
       <div className="mx-auto w-full max-w-5xl">
@@ -26,7 +26,7 @@ export default async function CompaniesPage() {
         </SolidButton>
       </header>
 
-      <CompanyDirectory monthlyLeaders={monthlyLeaders} />
+      <CompanyDirectory leaderboard={leaderboard} />
       </div>
     </section>
   )

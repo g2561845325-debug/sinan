@@ -5,14 +5,14 @@ import { Building2 } from "lucide-react"
 
 import { CompanyCard } from "@/components/company/company-card"
 import { CompanyListSkeleton } from "@/components/company/company-list-skeleton"
-import { MonthlyCompanyLeaderboard } from "@/components/company/monthly-company-leaderboard"
+import { CompanyLeaderboard } from "@/components/company/company-leaderboard"
 import { SolidSearchInput } from "@/components/ui/solid-search-input"
 import { useCompanySearch } from "@/lib/queries/company-search"
-import type { MonthlyCompanyLeaders } from "@/lib/server/monthly-company-leaders"
+import type { CompanyLeaderboardData } from "@/lib/server/company-leaders"
 
 type SortMode = "reviews" | "score" | "recent"
 
-export function CompanyDirectory({ monthlyLeaders }: { monthlyLeaders: MonthlyCompanyLeaders }) {
+export function CompanyDirectory({ leaderboard }: { leaderboard: CompanyLeaderboardData }) {
   const [query, setQuery] = useState("")
   const [city, setCity] = useState("全部")
   const [sort, setSort] = useState<SortMode>("recent")
@@ -72,7 +72,7 @@ export function CompanyDirectory({ monthlyLeaders }: { monthlyLeaders: MonthlyCo
         </div>
       </div>
 
-      <MonthlyCompanyLeaderboard {...monthlyLeaders} />
+      <CompanyLeaderboard {...leaderboard} />
 
       {loading ? <div className="mt-5"><CompanyListSkeleton /></div> : error && !companies.length ? (
         <div className="border-y border-border py-8 text-sm text-muted-foreground" role="status">公司数据暂时不可用，请稍后再试。<button type="button" className="ml-3 min-h-11 px-3 font-medium text-foreground underline" onClick={() => void refetch()}>重试</button></div>
