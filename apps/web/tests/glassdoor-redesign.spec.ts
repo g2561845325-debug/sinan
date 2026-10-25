@@ -8,9 +8,10 @@ for (const width of [390, 1440]) {
 
     await page.goto("/companies")
     const directory = page.getByTestId("company-directory")
+    await expect(page.getByRole("heading", { name: "本月公司评分榜" })).toBeVisible()
     await expect(directory.getByTestId("company-directory-item").first()).toBeVisible()
-    await expect(directory.getByTestId("company-directory-item").first()).toContainText("综合评分 / 5")
-    await expect(directory.getByTestId("company-directory-item").first()).toContainText("条评价")
+    await expect(directory.getByTestId("company-directory-item").first()).toContainText("暂无评价")
+    await expect(directory.getByTestId("company-directory-item").filter({ hasText: "字节跳动" }).locator("img")).toHaveAttribute("src", /company-logos/)
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
 
     await page.goto("/community")

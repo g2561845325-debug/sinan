@@ -39,6 +39,13 @@ export const curatedCompanyFacts: CompanyFact[] = [
   { id: "10000000-0000-4000-8000-000000000024", name: "比亚迪", city: "深圳", industry: "新能源汽车 / 电子", website: "https://www.byd.com", sourceUrl: "https://www.byd.com/zh-hk/about-byd", registeredName: "比亚迪股份有限公司", description: "业务涵盖汽车、电子、新能源与轨道交通。" },
   { id: "10000000-0000-4000-8000-000000000025", name: "迈瑞医疗", city: "深圳", industry: "医疗器械", website: "https://www.mindray.com", sourceUrl: "https://www.mindray.com/content/xpace/zh/contact.html", registeredName: "深圳迈瑞生物医疗电子股份有限公司", description: "医疗器械业务涉及生命信息与支持、体外诊断及医学影像。" },
   { id: "10000000-0000-4000-8000-000000000026", name: "联想", city: "北京", industry: "计算机 / 企业服务", website: "https://www.lenovo.com", sourceUrl: "https://investor.lenovo.com/sc/about/corpinfo.php", registeredName: "联想集团有限公司", description: "业务涵盖个人电脑、基础设施、解决方案及服务。" },
+  { id: "10000000-0000-4000-8000-000000000027", name: "海康威视", city: "杭州", industry: "智能物联 / 视觉技术", website: "https://www.hikvision.com", sourceUrl: "https://ifpd.hikvision.com/aboutUs.html", description: "面向智能物联和视觉技术领域提供产品与解决方案。" },
+  { id: "10000000-0000-4000-8000-000000000028", name: "顺丰", city: "深圳", industry: "物流 / 供应链", website: "https://www.sf-express.com", sourceUrl: "https://www.sf-express.com/chn/sc/about", description: "提供快递、物流及供应链相关服务。" },
+  { id: "10000000-0000-4000-8000-000000000029", name: "科大讯飞", city: "合肥", industry: "人工智能 / 语音技术", website: "https://www.iflytek.com", sourceUrl: "https://www.iflytek.com/cn/", description: "业务涉及智能语音、人工智能技术及行业应用。" },
+  { id: "10000000-0000-4000-8000-000000000030", name: "金山办公", city: "北京", industry: "办公软件 / 协作", website: "https://www.wps.cn", sourceUrl: "https://ir.wps.cn/faq.html", description: "提供办公软件与在线协作产品。" },
+  { id: "10000000-0000-4000-8000-000000000031", name: "地平线", city: "北京", industry: "智能驾驶 / 芯片", website: "https://www.horizon.auto", sourceUrl: "https://www.horizon.auto/about", description: "面向智能驾驶提供计算方案与相关产品。" },
+  { id: "10000000-0000-4000-8000-000000000032", name: "商汤科技", city: "上海", industry: "人工智能 / 视觉技术", website: "https://www.sensetime.com", sourceUrl: "https://www.sensetime.com/cn/about", description: "面向多行业提供人工智能技术与服务。" },
+  { id: "10000000-0000-4000-8000-000000000033", name: "中兴通讯", city: "深圳", industry: "通信 / 算力", website: "https://www.zte.com.cn", sourceUrl: "https://www.zte.com.cn/china/about/corporate_information.html", description: "提供通信网络、终端及数字化相关产品与服务。" },
 ]
 
 export function getCuratedCompany(id: string): CompanyListItem | null {

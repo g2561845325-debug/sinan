@@ -16,6 +16,7 @@ export default defineConfig({
     "invites.spec.ts",
     "launch-scope.spec.ts",
     "launch-scope-response.spec.ts",
+    "monthly-company-leaders.spec.ts",
     "pulse-feature.spec.ts",
     "production-boundary.spec.ts",
     "navigation.spec.ts",

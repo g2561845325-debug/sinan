@@ -5,15 +5,17 @@ import { Building2 } from "lucide-react"
 
 import { CompanyCard } from "@/components/company/company-card"
 import { CompanyListSkeleton } from "@/components/company/company-list-skeleton"
+import { MonthlyCompanyLeaderboard } from "@/components/company/monthly-company-leaderboard"
 import { SolidSearchInput } from "@/components/ui/solid-search-input"
 import { useCompanySearch } from "@/lib/queries/company-search"
+import type { MonthlyCompanyLeaders } from "@/lib/server/monthly-company-leaders"
 
 type SortMode = "reviews" | "score" | "recent"
 
-export function CompanyDirectory() {
+export function CompanyDirectory({ monthlyLeaders }: { monthlyLeaders: MonthlyCompanyLeaders }) {
   const [query, setQuery] = useState("")
   const [city, setCity] = useState("全部")
-  const [sort, setSort] = useState<SortMode>("reviews")
+  const [sort, setSort] = useState<SortMode>("recent")
   const [ratedOnly, setRatedOnly] = useState(false)
   const { data: companies = [], isPending: loading, error, refetch } = useCompanySearch()
   const cities = ["全部", ...Array.from(new Set(companies.map((company) => company.city)))]
@@ -35,14 +37,6 @@ export function CompanyDirectory() {
         return (b.reviewCount ?? 0) - (a.reviewCount ?? 0)
       })
   }, [city, companies, query, ratedOnly, sort])
-
-  if (loading) {
-    return <CompanyListSkeleton />
-  }
-
-  if (error && !companies.length) {
-    return <div className="border-y border-border py-8 text-sm text-muted-foreground" role="status">公司数据暂时不可用，请稍后再试。<button type="button" className="ml-3 min-h-11 px-3 font-medium text-foreground underline" onClick={() => void refetch()}>重试</button></div>
-  }
 
   return (
     <div data-testid="company-directory">
@@ -78,6 +72,11 @@ export function CompanyDirectory() {
         </div>
       </div>
 
+      <MonthlyCompanyLeaderboard {...monthlyLeaders} />
+
+      {loading ? <div className="mt-5"><CompanyListSkeleton /></div> : error && !companies.length ? (
+        <div className="border-y border-border py-8 text-sm text-muted-foreground" role="status">公司数据暂时不可用，请稍后再试。<button type="button" className="ml-3 min-h-11 px-3 font-medium text-foreground underline" onClick={() => void refetch()}>重试</button></div>
+      ) : <>
       <p className="py-5 text-sm text-muted-foreground" aria-live="polite">找到 {filteredCompanies.length} 家公司 · {filteredCompanies.filter((company) => (company.reviewCount ?? 0) > 0).length} 家有评价</p>
       {filteredCompanies.length ? (
         <div className="grid gap-3 sm:gap-4 lg:grid-cols-2">
@@ -92,6 +91,7 @@ export function CompanyDirectory() {
           <p className="mt-1 text-sm text-muted-foreground">换个名称或城市试试。</p>
         </div>
       )}
+      </>}
     </div>
   )
 }
