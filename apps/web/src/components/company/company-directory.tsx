@@ -79,7 +79,7 @@ export function CompanyDirectory({ monthlyLeaders }: { monthlyLeaders: MonthlyCo
       ) : <>
       <p className="py-5 text-sm text-muted-foreground" aria-live="polite">找到 {filteredCompanies.length} 家公司 · {filteredCompanies.filter((company) => (company.reviewCount ?? 0) > 0).length} 家有评价</p>
       {filteredCompanies.length ? (
-        <div className="grid gap-3 sm:gap-4 lg:grid-cols-2">
+        <div className="grid gap-5 sm:gap-6 lg:grid-cols-2">
           {filteredCompanies.map((company) => (
             <CompanyCard key={company.id} company={company} />
           ))}
