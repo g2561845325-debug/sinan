@@ -2,20 +2,20 @@
 
 import Link from "next/link"
 import { usePathname } from "next/navigation"
-import { LogOut } from "lucide-react"
+import { CircleUserRound, Star } from "lucide-react"
 
 import { WebButton } from "@/components/ui/web-button"
 import { WebNav, type WebNavLink } from "@/components/ui/web-nav"
 import { useAuth } from "@/lib/auth-context"
+import { withNext } from "@/lib/navigation"
 import { isPulseEnabled } from "@/lib/pulse-feature"
 
 const primaryLinks = [
-  { href: "/companies", label: "公司" },
-  { href: "/community", label: "社区" },
-  { href: "/research", label: "研究" },
+  { href: "/", label: "首页" },
+  { href: "/companies", label: "公司库" },
+  { href: "/community", label: "职场社区" },
+  { href: "/research", label: "公司研究" },
   { href: "/pulse", label: "Pulse" },
-  { href: "/submit/review", label: "写评价" },
-  { href: "/me", label: "我的" },
 ]
 
 const pulseEnabled = isPulseEnabled({
@@ -23,46 +23,42 @@ const pulseEnabled = isPulseEnabled({
   NEXT_PUBLIC_PULSE_ENABLED: process.env.NEXT_PUBLIC_PULSE_ENABLED,
 })
 
-function linksFor(pathname: string): WebNavLink[] {
-  return primaryLinks.filter((link) => pulseEnabled || link.href !== "/pulse").map((link) => ({
-    ...link,
-    active:
-      link.href === "/companies"
-        ? pathname.startsWith("/companies") || pathname.startsWith("/company/") || pathname.startsWith("/search")
-        : link.href === "/me"
-        ? pathname.startsWith("/me") || pathname.startsWith("/settings")
-        : link.href === "/submit/review"
-          ? pathname.startsWith("/submit")
-          : pathname.startsWith(link.href),
-  }))
-}
-
 function MainNav() {
   const pathname = usePathname()
-  const { user, logout } = useAuth()
-  const isAuthRoute = pathname.startsWith("/login") || pathname.startsWith("/register") || pathname.startsWith("/invite/")
+  const { user } = useAuth()
+  const isAuthRoute = pathname === "/recover" || pathname === "/login" || pathname === "/register" || pathname.startsWith("/invite/")
+  const links: WebNavLink[] = primaryLinks
+    .filter(({ href }) => (pulseEnabled || href !== "/pulse"))
+    .map(link => ({
+      ...link, active: pathname === link.href || pathname.startsWith(link.href + "/") ||
+        (link.href === "/companies" && (pathname.startsWith("/company/") || pathname === "/search")),
+    }))
+  const fromHere = (page: string) => pathname === "/" ? page : withNext(page, pathname)
 
   return (
     <WebNav
-      links={isAuthRoute ? [] : linksFor(pathname)}
-      rightSlot={
-        <>
-          {user ? (
-            <>
-              <WebButton asChild variant="quiet" size="icon" className="hidden rounded-full bg-muted text-foreground sm:inline-flex" aria-label="打开我的账户">
-                <Link href="/me"><span className="text-xs font-semibold">{(user.displayName ?? "我").slice(0, 1)}</span></Link>
-              </WebButton>
-              <WebButton type="button" variant="quiet" size="icon" className="hidden sm:inline-flex" aria-label="退出登录" onClick={() => logout()}>
-                <LogOut className="size-4" />
-              </WebButton>
-            </>
-          ) : (
-            <WebButton asChild variant="quiet" size="icon" className="hidden rounded-full bg-muted text-foreground sm:inline-flex" aria-label="登录">
-              <Link href="/login"><span className="text-xs font-semibold">N</span></Link>
+      links={links}
+      searchHref={pathname === "/" || isAuthRoute ? null : "/search"}
+      rightSlot={!isAuthRoute && <>
+        <Link href="/rate" className="mr-2 hidden min-h-11 items-center gap-2 rounded-full bg-primary-tint px-4 text-sm font-semibold text-primary-deep hover:underline sm:inline-flex">
+          <Star className="size-[17px] fill-current" />给公司打分
+        </Link>
+        <span className="mr-3 hidden h-5 w-px bg-border sm:block" />
+        {user ? (
+          <WebButton asChild variant="secondary" className="border-transparent bg-primary-tint px-3 text-primary-deep" aria-label="我的账户">
+            <Link href="/me"><CircleUserRound className="size-5" />我的</Link>
+          </WebButton>
+        ) : (
+          <>
+            <WebButton asChild variant="quiet" className="px-3 text-foreground">
+              <Link href={fromHere("/login")}>登录</Link>
             </WebButton>
-          )}
-        </>
-      }
+            <WebButton asChild className="px-5 sm:px-6">
+              <Link href={fromHere("/register")}>注册</Link>
+            </WebButton>
+          </>
+        )}
+      </>}
     />
   )
 }

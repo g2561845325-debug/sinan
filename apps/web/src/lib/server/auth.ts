@@ -31,13 +31,12 @@ function resolveSecret(): string {
   if (fromEnv && fromEnv !== "sinan-dev-secret-change-in-production") {
     return fromEnv
   }
-  // Production needs a real secret. The dev fallback below is a
-  // well-known string that fails any real password attempt because
-  // user records were never hashed against it.
+  // Deployed environments must never sign JWTs with the local fallback.
   const isProduction =
     process.env.NODE_ENV === "production" ||
     process.env.VERCEL_ENV === "production" ||
-    process.env.NEXT_PUBLIC_APP_ENV === "production"
+    process.env.NEXT_PUBLIC_APP_ENV === "production" ||
+    process.env.NEXT_PUBLIC_APP_ENV === "staging"
   if (isProduction) {
     throw new Error(
       "AUTH_SECRET environment variable is required in production. " +
@@ -109,10 +108,14 @@ export async function verifyPassword(
 export type AuthUser = {
   userId: string
   role: string
+  version?: number
+  displayName?: string | null
+  trustLevel?: number
 }
 
 export async function signToken(user: AuthUser): Promise<string> {
-  return new SignJWT({ sub: user.userId, role: user.role })
+  return new SignJWT({ sub: user.userId, role: user.role, ver: user.version ?? 0 })
+    .setJti(crypto.randomUUID())
     .setProtectedHeader({ alg: "HS256" })
     .setIssuedAt()
     .setExpirationTime(`${TOKEN_MAX_AGE}s`)
@@ -121,11 +124,12 @@ export async function signToken(user: AuthUser): Promise<string> {
 
 export async function verifyToken(token: string): Promise<AuthUser | null> {
   try {
-    const { payload } = await jwtVerify(token, getSecretKey())
+    const { payload } = await jwtVerify(token, getSecretKey(), { algorithms: ["HS256"], requiredClaims: ["sub", "exp", "role"] })
     if (typeof payload.sub !== "string" || payload.sub.length === 0) return null
     return {
       userId: payload.sub,
       role: (payload.role as string) ?? "user",
+      version: typeof payload.ver === "number" ? payload.ver : 0,
     }
   } catch {
     return null
@@ -162,46 +166,67 @@ export async function clearAuthCookie(): Promise<void> {
  * Extract the current user from an incoming request's auth cookie.
  * Returns null if no valid token is present.
  */
-async function validateActiveAuthUser(user: AuthUser | null): Promise<AuthUser | null> {
+function sessionDigest(token: string) {
+  // Hash the signed claims, independent of signature encoding.
+  return crypto.createHash("sha256").update(token.slice(0, token.lastIndexOf("."))).digest("hex")
+}
+
+async function requestToken(request?: NextRequest) {
+  const authorization = request?.headers.get("authorization")
+  if (authorization?.startsWith("Bearer ")) return authorization.slice(7).trim()
+  return (await cookies()).get(TOKEN_COOKIE)?.value
+}
+
+export async function revokeSession(request: NextRequest) {
+  const token = await requestToken(request)
+  if (!token || !process.env.DATABASE_URL || !await verifyToken(token)) return
+  const { db } = await import("@/db/client")
+  const { revokedSessions } = await import("@/db/schema/account-access")
+  const { lt } = await import("drizzle-orm")
+  const now = new Date()
+  await db.delete(revokedSessions).where(lt(revokedSessions.expiresAt, now))
+  await db.insert(revokedSessions).values({
+    digest: sessionDigest(token), expiresAt: new Date(now.getTime() + TOKEN_MAX_AGE * 1000),
+  }).onConflictDoNothing()
+}
+
+async function currentUser(request?: NextRequest): Promise<AuthUser | null> {
+  const token = await requestToken(request)
+  if (!token) return null
+  const user = await verifyToken(token)
   if (!user) return null
-  if (!process.env.DATABASE_URL) return isDevAuthEnabled() ? user : null
+  if (!process.env.DATABASE_URL) {
+    if (!isDevAuthEnabled()) return null
+    return { ...user, displayName: user.userId === "dev-admin-001" ? "在场开发者" : "指路人#042" }
+  }
 
   try {
-    const { and, eq, isNull } = await import("drizzle-orm")
+    const { and, eq, isNull, notExists } = await import("drizzle-orm")
     const { db } = await import("@/db/client")
     const { users } = await import("@/db/schema/users")
-    const [active] = await db
-      .select({ id: users.id, role: users.role })
-      .from(users)
-      .where(and(eq(users.id, user.userId), eq(users.status, "active"), isNull(users.deletedAt)))
-      .limit(1)
-    // Roles are intentionally read from the database on every request. A JWT
-    // can remain valid for 30 days, but a role change must take effect
-    // immediately (especially moderator/admin demotions).
-    return active ? { ...user, role: active.role } : null
+    const { revokedSessions } = await import("@/db/schema/account-access")
+    // One lookup checks role changes, password changes and individual sign-outs.
+    const [active] = await db.select({
+      userId: users.id, role: users.role, displayName: users.displayName, trustLevel: users.trustLevel,
+    }).from(users).where(and(
+      eq(users.id, user.userId), eq(users.status, "active"), isNull(users.deletedAt),
+      eq(users.sessionVersion, user.version ?? 0),
+      notExists(db.select({ digest: revokedSessions.digest }).from(revokedSessions)
+        .where(eq(revokedSessions.digest, sessionDigest(token)))),
+    )).limit(1)
+    return active ?? null
   } catch {
+    console.error("Session lookup unavailable")
     return null
   }
 }
 
-export async function getAuthUser(): Promise<AuthUser | null> {
-  const jar = await cookies()
-  const token = jar.get(TOKEN_COOKIE)?.value
-  if (!token) return null
-  return validateActiveAuthUser(await verifyToken(token))
+export function getAuthUser() {
+  return currentUser()
 }
 
-/** Native clients authenticate with the same JWT via Authorization. */
-export async function getAuthUserFromRequest(request: NextRequest): Promise<AuthUser | null> {
-  const authorization = request.headers.get("authorization")
-
-  if (authorization?.startsWith("Bearer ")) {
-    const token = authorization.slice(7).trim()
-    if (token) return validateActiveAuthUser(await verifyToken(token))
-  } else {
-    return getAuthUser()
-  }
-  return null
+export function getAuthUserFromRequest(request: NextRequest) {
+  return currentUser(request)
 }
 
 /**

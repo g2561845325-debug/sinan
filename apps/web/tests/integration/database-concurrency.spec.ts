@@ -3,6 +3,9 @@ import { randomUUID } from "node:crypto"
 import { expect, test } from "@playwright/test"
 import { eq, inArray } from "drizzle-orm"
 
+import { verifyPassword } from "../../src/lib/server/auth"
+import { issueRecoveryCode, resetPassword } from "../../src/lib/server/email-recovery"
+import { passwordResets } from "../../src/db/schema/account-access"
 import { db, pool } from "../../src/db/client"
 import { auctionBids, auctions } from "../../src/db/schema/auctions"
 import { companies } from "../../src/db/schema/companies"
@@ -338,4 +341,35 @@ test("review useful votes are persistent, idempotent, and preserve the legacy ba
     usefulCount: 9,
     isUsefulByCurrentUser: false,
   })
+})
+
+test("邮件重置码绑定账号和会话版本，过期失效且并发只能使用一次", async () => {
+  const id = await createUser("recover")
+  const [user] = await db.select().from(users).where(eq(users.id, id))
+  const email = user.email!
+  let code = ""
+  const send = () => issueRecoveryCode(email, async message => {
+    expect(message.to).toBe(email)
+    code = message.text.split("\n")[1]
+  })
+  await send()
+  expect(code).toMatch(/^[a-f0-9]{32}$/)
+  const [row] = await db.select().from(passwordResets).where(eq(passwordResets.userId, id))
+  expect(row.digest).not.toContain(code)
+  const replacement = randomUUID()
+  await db.update(passwordResets).set({ expiresAt: new Date(0) }).where(eq(passwordResets.userId, id))
+  expect(await resetPassword(email, code, replacement)).toBe(false)
+  await send()
+  await db.update(users).set({ sessionVersion: 1 }).where(eq(users.id, id))
+  expect(await resetPassword(email, code, replacement)).toBe(false)
+  await send()
+  const superseded = code
+  await send()
+  expect(await resetPassword(email, superseded, replacement)).toBe(false)
+  const result = await Promise.all([resetPassword(email, code, replacement), resetPassword(email, code, replacement)])
+  expect(result.filter(Boolean)).toHaveLength(1)
+  expect(await resetPassword(email, code, replacement)).toBe(false)
+  const [updated] = await db.select().from(users).where(eq(users.id, id))
+  expect(updated.sessionVersion).toBe(2)
+  expect(await verifyPassword(replacement, updated.passwordHash!)).toBe(true)
 })

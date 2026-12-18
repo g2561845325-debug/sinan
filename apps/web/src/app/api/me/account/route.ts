@@ -2,6 +2,9 @@ import { and, count, eq, inArray, or } from "drizzle-orm"
 import { NextRequest, NextResponse } from "next/server"
 
 import { users } from "@/db/schema/users"
+import { companyRatings } from "@/db/schema/company-ratings"
+import { companyComments, communityReactions } from "@/db/schema/company-comments"
+import { companyFavorites, passwordResets } from "@/db/schema/account-access"
 import { anonymousProfiles } from "@/db/schema/anonymous-profiles"
 import { auctionBids, auctions } from "@/db/schema/auctions"
 import { circleMembers } from "@/db/schema/circles"
@@ -51,6 +54,12 @@ export async function DELETE(request: NextRequest) {
     const { db } = await import("@/db/client")
     const deletedAt = new Date()
     const deletedUser = await db.transaction(async (tx) => {
+      await tx.delete(companyFavorites).where(eq(companyFavorites.userId, authUser.userId))
+      await tx.delete(passwordResets).where(eq(passwordResets.userId, authUser.userId))
+      await tx.delete(companyRatings).where(eq(companyRatings.userId, authUser.userId))
+      await tx.delete(communityReactions).where(eq(communityReactions.userId, authUser.userId))
+      await tx.update(companyComments).set({ authorUserId: null, profileId: null })
+        .where(eq(companyComments.authorUserId, authUser.userId))
       const profileRows = await tx
         .select({ id: anonymousProfiles.id })
         .from(anonymousProfiles)

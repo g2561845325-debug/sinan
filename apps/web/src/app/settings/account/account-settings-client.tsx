@@ -9,6 +9,7 @@ import { useAuth } from "@/lib/auth-context"
 import { withNext } from "@/lib/navigation"
 
 import { DeleteAccountForm } from "./delete-account-form"
+import { ChangePasswordForm } from "./change-password-form"
 
 export function AccountSettingsClient() {
   const { user, loading } = useAuth()
@@ -35,6 +36,7 @@ export function AccountSettingsClient() {
       <p className="mt-3 text-muted-foreground">
         你可以随时注销账号。注销后将立即退出登录，邮箱、手机号、密码、头像、工作邮箱、匿名画像和个人资料会被清除且无法恢复。
       </p>
+      <WebSurface className="mt-8 p-6"><ChangePasswordForm /></WebSurface>
       <WebSurface className="mt-8 space-y-5 p-6">
         <div>
           <h2 className="text-xl font-semibold">注销账号</h2>

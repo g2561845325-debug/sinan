@@ -1,7 +1,8 @@
+import { ratingSummary } from "@/lib/server/ratings"
 import { NextRequest, NextResponse } from "next/server"
 import { and, eq, inArray, isNull, sql } from "drizzle-orm"
 import { companies } from "@/db/schema/companies"
-import { listedCompany } from "@/lib/server/directory/visibility"
+import { listedCompanyById } from "@/lib/server/directory/visibility"
 import { reviews } from "@/db/schema/reviews"
 import { toPublicCompanyView } from "@/lib/server/company-view"
 import { inferPublicCBTI } from "@/lib/server/company-cbti"
@@ -37,9 +38,9 @@ export async function GET(
       .from(companies)
       .where(
         and(
-          eq(companies.id, companyId),
+          listedCompanyById(companyId),
           isNull(companies.deletedAt),
-          listedCompany, eq(companies.reviewStatus, "reviewable")
+          eq(companies.reviewStatus, "reviewable")
         )
       )
       .limit(1)
@@ -100,9 +101,10 @@ export async function GET(
     const riskTags: string[] = (companyRow as Record<string, unknown>).riskTags as string[] ?? []
     const highlights: string[] = (companyRow as Record<string, unknown>).highlights as string[] ?? []
 
+    const summary = await ratingSummary(companyId)
     return NextResponse.json({
       company: {
-        ...base,
+        ...base, employeeStars: summary?.stars ?? null, ratingCount: summary?.count ?? 0,
         id: base.id,
         name: base.name,
         shortName: base.shortName,

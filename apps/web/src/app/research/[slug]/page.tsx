@@ -36,7 +36,10 @@ export default async function CompanyResearchPage({ params }: { params: Promise<
     <div className="pb-16">
       <header className="border-b bg-card">
         <div className="mx-auto w-full max-w-hero px-4 py-8 sm:px-6 sm:py-12">
-          <Link href="/research" className="inline-flex items-center gap-2 text-sm font-bold text-muted-foreground hover:text-foreground"><ArrowLeft className="size-4" /> 返回研究总览</Link>
+          <div className="flex items-center justify-between gap-3 text-sm font-semibold">
+            <Link href="/research" className="inline-flex min-h-11 items-center gap-2 text-muted-foreground hover:text-foreground"><ArrowLeft className="size-4" />返回研究总览</Link>
+            <Link href={"/companies?q=" + encodeURIComponent(card.name)} className="inline-flex min-h-11 items-center gap-1 text-primary-deep hover:underline">在公司库中查看<ArrowUpRight className="size-4" /></Link>
+          </div>
           <div className="mt-8 grid gap-8 md:grid-cols-[1fr_auto] md:items-end">
             <div>
               <div className="flex flex-wrap items-center gap-2 text-xs font-semibold text-muted-foreground"><span className="inline-flex items-center gap-1"><MapPin className="size-3.5" />{card.city}</span><span>·</span><span>{card.industry}</span><span className="rounded-full bg-muted px-2.5 py-1">{card.recommendationTier}</span></div>
@@ -51,7 +54,7 @@ export default async function CompanyResearchPage({ params }: { params: Promise<
         </div>
       </header>
 
-      <main className="mx-auto grid w-full max-w-hero gap-8 px-4 py-10 sm:px-6 lg:grid-cols-[1fr_19rem]">
+      <div className="mx-auto grid w-full max-w-hero gap-8 px-4 py-10 sm:px-6 lg:grid-cols-[1fr_19rem]">
         <div className="space-y-10">
           <Section title="研究指数">
             <div className="grid gap-3 sm:grid-cols-2">
@@ -102,7 +105,7 @@ export default async function CompanyResearchPage({ params }: { params: Promise<
           <div className="rounded-3xl border bg-card p-5"><ShieldCheck className="size-5 text-primary-deep" /><h2 className="mt-3 font-bold">候选人建议</h2><p className="mt-2 text-sm leading-relaxed text-muted-foreground">{card.candidateAdvice}</p></div>
           <div className="rounded-3xl border border-risk-border bg-risk-surface p-5"><h2 className="font-bold text-risk-foreground">阅读边界</h2><p className="mt-2 text-xs leading-relaxed text-risk-foreground">公司级公开信号不能代表每个园区、部门或员工。薪资、加班、晋升和裁员相关数字必须回到岗位、职级、城市和年份复核。</p></div>
         </aside>
-      </main>
+      </div>
     </div>
   )
 }

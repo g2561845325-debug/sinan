@@ -5,10 +5,13 @@ import { eq, inArray } from "drizzle-orm"
 
 import { db, pool } from "../../src/db/client"
 import { anonymousProfiles } from "../../src/db/schema/anonymous-profiles"
+import { companyComments } from "../../src/db/schema/company-comments"
+import { companyRatings } from "../../src/db/schema/company-ratings"
 import { companies } from "../../src/db/schema/companies"
 import { invites } from "../../src/db/schema/invites"
 import { moderationEvents } from "../../src/db/schema/moderation-events"
 import { reviews } from "../../src/db/schema/reviews"
+import { reviewUsefulVotes } from "../../src/db/schema/review-useful-votes"
 import { users } from "../../src/db/schema/users"
 import { hashPassword, signToken } from "../../src/lib/server/auth"
 
@@ -36,6 +39,7 @@ test.beforeAll(async () => {
   const [company] = await db.insert(companies).values({
     name: `Release Company ${suffix}`,
     shortName: `Release ${suffix}`,
+    size: "100 人",
     city: "上海",
     industry: "软件服务",
     reviewStatus: "reviewable",
@@ -45,7 +49,9 @@ test.beforeAll(async () => {
 
 test.afterAll(async () => {
   if (reviewId) await db.delete(moderationEvents).where(eq(moderationEvents.entityId, reviewId))
+  if (reviewId) await db.delete(reviewUsefulVotes).where(eq(reviewUsefulVotes.reviewId, reviewId))
   if (reviewId) await db.delete(reviews).where(eq(reviews.id, reviewId))
+  if (companyId) await db.delete(companyComments).where(eq(companyComments.companyId, companyId))
   if (registeredUserId) await db.delete(anonymousProfiles).where(eq(anonymousProfiles.userId, registeredUserId))
   await db.delete(invites).where(eq(invites.code, inviteCode))
   if (companyId) await db.delete(companies).where(eq(companies.id, companyId))
@@ -149,7 +155,7 @@ test("邀请注册、评价审核公开和账号注销形成真实数据库闭�
   expect(reviewPageResponse.status()).toBe(200)
   const reviewPageHtml = await reviewPageResponse.text()
   expect(reviewPageHtml).toContain("Release 真实闭环评价")
-  expect(reviewPageHtml).toContain("首发 Beta 暂不开放公开追问")
+  expect(reviewPageHtml).toContain("公开讨论经过审核")
 
   const researchResponse = await request.get("/api/research")
   expect(researchResponse.status()).toBe(200)
@@ -159,12 +165,39 @@ test("邀请注册、评价审核公开和账号注销形成真实数据库闭�
   expect(reportResponse.status()).toBe(200)
   expect((await reportResponse.json()).card.name).toBe(research.companies[0].name)
 
+  // A quick rating supersedes this author's public review score without
+  // duplicating the sample or altering the moderated narrative.
+  const quick = await request.put(`/api/companies/${companyId}/ratings`, {
+    headers: { Authorization: `Bearer ${userToken}` },
+    data: { role: "current_employee", stars: 4, dimensions: {
+      pay_worth: 5, growth: 4, leader: 4, overtime_truth: 3, promise_delivery: 4,
+    } },
+  })
+  expect(quick.status()).toBe(200)
+  expect((await quick.json()).summary).toMatchObject({ count: 1, stars: 4, growth: 4 })
+  const posted = await request.post("/api/community", {
+    headers: { Authorization: `Bearer ${userToken}` },
+    data: { companyId, parentId: null, topic: "工作日常", content: "你在团队中最喜欢的工作方式是什么？" },
+  })
+  expect(posted.status()).toBe(201)
+  const post = await posted.json()
+  if (process.env.COMMUNITY_PREVIEW_LIVE !== "true") expect(post.pending).toBe(true)
+  if (post.pending) {
+    const otherFeed = await request.get(`/api/community?thread=${post.id}`, {
+      headers: { Authorization: `Bearer ${moderatorToken}` },
+    })
+    expect((await otherFeed.json()).items).toHaveLength(0)
+  }
   const deleteResponse = await request.delete("/api/me/account", {
     headers: { Authorization: `Bearer ${userToken}`, "X-Sinan-Client": "ios" },
     data: { confirmation: "DELETE" },
   })
   expect(deleteResponse.status()).toBe(200)
 
+  const [removedRating] = await db.select().from(companyRatings).where(eq(companyRatings.userId, registeredUserId))
+  expect(removedRating).toBeUndefined()
+  const [detached] = await db.select().from(companyComments).where(eq(companyComments.id, post.id))
+  expect(detached).toMatchObject({ authorUserId: null, profileId: null })
   const [reviewAfterDeletion] = await db
     .select({ authorUserId: reviews.authorUserId, anonymousProfileId: reviews.anonymousProfileId })
     .from(reviews)

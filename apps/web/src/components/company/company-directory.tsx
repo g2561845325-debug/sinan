@@ -12,10 +12,10 @@ import type { CompanyLeaderboardData } from "@/lib/server/company-leaders"
 import type { CompanyListItem } from "@/lib/types"
 
 type Page = { companies: CompanyListItem[], total: number, rated: number, pages: number, page: number, cities: string[] }
-const control = "h-10 max-w-32 rounded-lg border border-input bg-card px-2 text-sm text-foreground focus-visible:outline-ring"
+const control = "h-11 max-w-32 rounded-lg border border-input bg-card px-2 text-sm text-foreground focus-visible:outline-ring"
 const action = "inline-flex min-h-10 items-center justify-center gap-1 rounded-lg px-3 text-sm font-medium text-primary-deep hover:bg-muted disabled:opacity-40"
 
-export function CompanyDirectory({ leaderboard, initialQuery = "" }: { leaderboard: CompanyLeaderboardData, initialQuery?: string }) {
+export function CompanyDirectory({ leaderboard, initialQuery = "" }: { leaderboard: CompanyLeaderboardData | null, initialQuery?: string }) {
   const [query, setQuery] = useState(initialQuery)
   const [term, setTerm] = useState(initialQuery.trim())
   const [city, setCity] = useState("")
@@ -57,7 +57,7 @@ export function CompanyDirectory({ leaderboard, initialQuery = "" }: { leaderboa
 
   return (
     <div data-testid="company-directory">
-      <div className="rounded-xl border border-border bg-card p-3 shadow-[0_2px_10px_rgba(20,29,34,0.035)] sm:p-4">
+      <div className="rounded-2xl bg-primary-tint p-4 sm:p-5">
         <div className="grid items-center gap-3 lg:grid-cols-[minmax(0,1fr)_auto]">
           <div className="relative min-w-0">
             <SolidSearchInput value={query} onChange={setQuery} />
@@ -90,7 +90,7 @@ export function CompanyDirectory({ leaderboard, initialQuery = "" }: { leaderboa
           <Link className="inline-flex min-h-9 items-center gap-1 text-sm font-medium text-primary-deep hover:underline" href={addUrl}><Plus className="size-4" />添加公司</Link>
         </div>
       </div>
-      {!searching && <CompanyLeaderboard {...leaderboard} />}
+      {!searching && leaderboard && <CompanyLeaderboard {...leaderboard} />}
 
       <section id="company-results" tabIndex={-1} className="scroll-mt-20 outline-none" aria-label="公司列表" aria-busy={busy}>
         {isPending ? <div className="mt-5"><CompanyListSkeleton /></div> : error || !data ? (
@@ -101,7 +101,7 @@ export function CompanyDirectory({ leaderboard, initialQuery = "" }: { leaderboa
             <span className="text-sm text-muted-foreground">{busy ? "正在查找…" : searching ? data.rated + " 家有评价" : "覆盖 " + data.cities.length + " 个城市及地区"}</span>
           </div>
           {data.total ? <>
-            <div className="grid gap-4 sm:gap-5 lg:grid-cols-2">
+            <div className="grid gap-4 sm:gap-5 md:grid-cols-2">
               {data.companies.map(company => <CompanyCard key={company.id} company={company} query={term} />)}
             </div>
             {data.pages > 1 && <nav aria-label="公司列表分页" className="mt-6 flex flex-wrap items-center justify-center gap-3">

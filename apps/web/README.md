@@ -1,36 +1,51 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# 在场 Web
 
-## Getting Started
+仓库以 npm workspaces 管理。使用 Node.js 24 和独立的 PostgreSQL 数据库。在仓库根目录执行 `npm ci`，然后进入 `apps/web`。
 
-First, run the development server:
+## 本地运行
+
+在终端为迁移工具、导入脚本和 Next.js 设置同一组环境变量。以下示例只用于本地开发。请将连接串替换为自己的开发库地址。
 
 ```bash
+export DATABASE_URL='postgresql://localhost:5432/zaichang_dev'
+export DATABASE_ADAPTER=pg
+export AUTH_SECRET="$(openssl rand -hex 32)"
+export NEXT_PUBLIC_API_ENABLED=true
+export NEXT_PUBLIC_APP_ENV=development
+export NEXT_PUBLIC_PULSE_ENABLED=false
+export INVITE_REQUIRED=false
+export COMMUNITY_PREVIEW_LIVE=true
+
+npm run db:migrate
+node scripts/import-company-directory.mjs
+node scripts/import-company-directory.mjs --apply
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+保留同一份密钥，避免重启后所有会话失效。可以通过不纳入 Git 的 `.env.development.local` 向 Next.js 传递配置。直接执行的数据库脚本需要进程环境变量。无数据库时，开发版可浏览公司快照，真实注册、评分和社区写入需要 PostgreSQL。
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+从 `/rate` 进入独立打分，`/community` 浏览全站信息流。任一可评价的公司都有 `/company/<uuid>/ratings` 和 `/company/<uuid>/community`。完整的文字评价保留在 `/submit/review`。
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+## 验证
 
-## Learn More
+```bash
+npm run db:check
+npm run lint
+npm run typecheck
+npm run test:unit
+npm run test:integration
+npm run research:test:algorithm
+npm run build
+```
 
-To learn more about Next.js, take a look at the following resources:
+下列测试在已导入公司目录的本地测试库上运行，会创建和清理测试账号。先启动开发服务，并安装 Playwright Chromium。不要使用线上数据库。账号测试会消耗本地注册限流额度。
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+```bash
+PREVIEW_ORIGIN=http://127.0.0.1:3000 node --test scripts/company-directory.test.mjs
+npx playwright test tests/account-flow.spec.ts tests/community-flow.spec.ts --project=chromium
+RELEASE_BASE_URL=http://127.0.0.1:3000 npm run test:e2e:release
+```
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+## 发布
 
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+生产实例继续使用既有的发布检查、邀请制和密钥管理。先备份数据库并执行迁移，再启动新版服务。`COMMUNITY_PREVIEW_LIVE` 只在开发模式且应用环境为 development 时生效。生产帖子和回复在 `/moderation/company-comments` 审核。邮件找回使用已配置的 DirectMail 或 Resend。详见[架构与发布说明](docs/web-architecture-review.md)。

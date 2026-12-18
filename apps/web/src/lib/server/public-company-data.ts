@@ -1,7 +1,7 @@
 import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm"
 
 import { companies } from "@/db/schema/companies"
-import { listedCompany } from "@/lib/server/directory/visibility"
+import { listedCompanyById } from "@/lib/server/directory/visibility"
 import { reviews } from "@/db/schema/reviews"
 import type { Company, CompanyListItem, Review, ReviewListItem } from "@/lib/types"
 import { companies as mockCompanies } from "@/lib/mock-data"
@@ -142,8 +142,8 @@ export async function getPublicCompanyDetail(
     .from(companies)
     .where(
       and(
-        eq(companies.id, companyId),
-        listedCompany, eq(companies.reviewStatus, "reviewable"),
+        listedCompanyById(companyId),
+        eq(companies.reviewStatus, "reviewable"),
         isNull(companies.deletedAt),
       ),
     )

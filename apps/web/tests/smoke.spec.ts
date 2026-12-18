@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test"
 
 test("首发首页与核心导航可访问", async ({ page }) => {
   await page.goto("/")
-  await expect(page.getByRole("heading", { name: "找公司", exact: true })).toBeVisible()
+  await expect(page.getByRole("heading", { name: "找到适合你的公司", exact: true })).toBeVisible()
   const hero = page.locator("main").first()
   await expect(hero.getByRole("search").getByRole("button", { name: "搜索", exact: true })).toBeVisible()
   await expect(hero.getByRole("link", { name: "公司研究" })).toBeVisible()
@@ -93,7 +93,7 @@ test("登录表单首次提交就阻止无效输入", async ({ page }) => {
   await page.getByLabel("邮箱", { exact: true }).fill("not-an-email")
   await page.getByLabel("密码", { exact: true }).fill("short")
   await page.getByRole("button", { name: "登录", exact: true }).click()
-  await expect(page.getByText("邮箱格式看起来不太对,检查一下 @ 和域名")).toBeVisible()
+  await expect(page.getByText("请输入有效的邮箱地址")).toBeVisible()
   await expect(page.getByText("密码至少 8 位字符")).toBeVisible()
   await expect(page).toHaveURL(/\/login\?next=%2Fme$/)
 })
@@ -121,7 +121,7 @@ test("移动端通过菜单按钮访问主导航", async ({ page }, testInfo) =>
   await menuButton.click()
   const menu = page.getByRole("menu")
   await expect(menu).toBeVisible()
-  await menu.getByRole("menuitem").filter({ hasText: "公司" }).click()
+  await menu.getByRole("menuitem", { name: "公司库", exact: true }).click()
   await expect(page).toHaveURL("/companies")
 })
 

@@ -1,79 +1,83 @@
 "use client"
 
-import { useMemo, useState } from "react"
+import { useState } from "react"
 import Link from "next/link"
+import { ArrowRight, BookOpenText, MapPin, MessageSquareText, Star } from "lucide-react"
+import { useQuery } from "@tanstack/react-query"
 
-import { WebButton } from "@/components/ui/web-button"
-import { useCompanySearch } from "@/lib/queries/company-search"
-
-import { CompanyCard } from "./company-card"
+import type { DiscoveryCompany } from "@/lib/server/directory/discovery"
+import { reportSlug } from "@/lib/report-slugs"
 import { CompanyListSkeleton } from "./company-list-skeleton"
+import { CompanyLogo } from "./company-logo"
+import { companyDisplayScore } from "./company-rating"
+import { SaveCompany } from "./save-company"
 
-export function HomeCompanyFeed() {
-  const [activeTab, setActiveTab] = useState<"recommended" | "latest">("recommended")
-  const { data, isPending, error, refetch } = useCompanySearch()
-  const companies = useMemo(() => {
-    const sorted = [...(data ?? [])].sort((a, b) => activeTab === "latest"
-      ? (b.updatedAt ?? b.createdAt ?? "").localeCompare(a.updatedAt ?? a.createdAt ?? "") || b.id.localeCompare(a.id)
-      : (b.reviewCount ?? 0) - (a.reviewCount ?? 0))
-    return sorted.slice(0, 12)
-  }, [activeTab, data])
-
-  function retry() {
-    void refetch()
-  }
-
+function DiscoveryCard({ company }: { company: DiscoveryCompany }) {
+  const name = company.shortName || company.name
+  const slug = reportSlug(name)
+  const count = company.reviewCount ?? 0
+  const score = company.employeeStars ?? companyDisplayScore(company.directionScore, count)
+  const url = "/company/" + company.id
   return (
-    <div>
-      <div role="tablist" aria-label="推荐信息流" className="grid grid-cols-2 border-b border-border">
-        {([ ["recommended", "推荐"], ["latest", "最新"] ] as const).map(([value, label]) => (
-          <button
-            key={value}
-            type="button"
-            role="tab"
-            aria-selected={activeTab === value}
-            onClick={() => setActiveTab(value)}
-            className={`relative min-h-12 text-sm font-semibold transition-colors hover:bg-muted-hover ${activeTab === value ? "text-foreground after:absolute after:bottom-0 after:left-1/2 after:h-0.5 after:w-12 after:-translate-x-1/2 after:bg-primary" : "text-muted-foreground"}`}
-          >
-            {label}
-          </button>
-        ))}
-      </div>
-      <div role="tabpanel" aria-label={activeTab === "recommended" ? "推荐公司" : "最新公司"}>
-        {isPending ? <CompanyListSkeleton /> : error && !data ? (
-          <div role="status" className="flex flex-wrap items-center gap-3 border-b border-border px-4 py-5">
-            <p className="text-sm text-muted-foreground">公司数据暂时不可用，请稍后再试</p>
-            <WebButton type="button" variant="secondary" size="sm" onClick={retry}>重试</WebButton>
+    <article data-testid="company-feed-item" className="discovery-card group relative flex min-w-0 flex-col rounded-2xl border border-border bg-card px-5 pt-5">
+      <div className="flex min-w-0 items-start gap-3.5 pb-5">
+        <CompanyLogo name={name} website={company.website} logoUrl={company.logoUrl} large />
+        <div className="min-w-0 flex-1 self-center">
+          <h3 className="flex items-center gap-2 text-lg leading-snug font-bold">
+            <Link className="truncate after:absolute after:inset-0 after:rounded-2xl hover:text-primary" href={url} aria-label={"查看" + name}>{name}</Link>
+            {score !== null && <span className="inline-flex items-center gap-1 text-sm font-semibold text-primary"><Star className="size-4 fill-current" />{score.toFixed(1)}</span>}
+          </h3>
+          <div className="mt-1.5 flex items-center gap-2 text-[13px] text-muted-foreground">
+            <span className="truncate">{company.industry}</span>
+            <span className="h-3 w-px shrink-0 bg-border" />
+            <span className="flex shrink-0 items-center gap-1"><MapPin className="size-3.5" />{company.city}</span>
           </div>
-        ) : companies.length === 0 ? (
-          <p className="border-b border-border px-4 py-5 text-sm text-muted-foreground">首批公司正在审核入库，欢迎稍后再来。</p>
-        ) : companies.map((company) => <CompanyCard key={company.id} company={company} variant="feed" />)}
+        </div>
+        <div className="-mt-2 -mr-3"><SaveCompany id={company.id} name={name} /></div>
       </div>
-    </div>
+      <div className="mt-auto flex items-center justify-between gap-2 border-t border-border/80 py-1 text-[13px] font-medium">
+        {count ? <Link href={url + "/reviews"} className="relative inline-flex min-h-11 items-center gap-1.5 text-muted-foreground hover:text-primary">
+          <MessageSquareText className="size-4" />{count} 条评价
+        </Link> : <Link href={url + "/ratings"} className="relative inline-flex min-h-11 items-center gap-1.5 text-muted-foreground hover:text-primary">
+          <Star className="size-4" />给公司打分
+        </Link>}
+        {slug ? <Link href={"/research/" + slug} className="relative inline-flex min-h-11 items-center gap-1.5 font-semibold text-primary-deep hover:underline">
+          <BookOpenText className="size-4" />公司研报
+        </Link> : <span className="inline-flex items-center gap-1 text-primary-deep">查看详情<ArrowRight className="size-4" /></span>}
+      </div>
+    </article>
   )
 }
 
-export function HomeCompanySidebar() {
-  const { data } = useCompanySearch()
-  const newlyListed = useMemo(() => [...(data ?? [])]
-    .filter((company) => (company.reviewCount ?? 0) === 0)
-    .sort((a, b) => (b.createdAt ?? "").localeCompare(a.createdAt ?? "") || a.name.localeCompare(b.name, "zh-CN"))
-    .slice(0, 5), [data])
+export function HomeCompanyFeed({ initial }: { initial: DiscoveryCompany[] | null }) {
+  const [recent, setRecent] = useState(false)
+  const { data, isPending, error, refetch } = useQuery<DiscoveryCompany[]>({
+    queryKey: ["discovery", recent],
+    initialData: recent ? undefined : initial ?? undefined,
+    queryFn: async ({ signal }) => {
+      const response = await fetch("/api/companies/search?view=home&sort=" + (recent ? "recent" : "reviews"), { signal })
+      if (!response.ok) throw new Error()
+      return (await response.json()).companies
+    },
+  })
 
-  return (
-    <aside className="hidden px-6 pt-8 lg:block" aria-label="新收录公司">
-      {newlyListed.length > 0 ? <>
-        <h2 className="text-base font-semibold text-foreground">新收录公司</h2>
-        <div className="mt-4 divide-y divide-border border-y border-border">
-          {newlyListed.map((company) => (
-            <Link key={company.id} href={`/company/${company.id}`} className="block py-4 hover:bg-muted-hover focus-visible:outline-2 focus-visible:outline-ring">
-              <span className="block text-sm font-semibold text-foreground">{company.shortName ?? company.name}</span>
-              <span className="mt-1 block text-xs text-muted-foreground">{company.industry} · {company.city}</span>
-            </Link>
-          ))}
-        </div>
-        <Link href="/companies" className="mt-2 inline-flex min-h-11 items-center text-sm font-medium text-primary-deep hover:underline">查看全部公司</Link>
-      </> : null}
-    </aside>
-  )
+  return <section className="min-w-0" aria-label="发现公司">
+    <div className="mb-5 flex items-center justify-between gap-2">
+      <div className="flex items-center gap-5 sm:gap-7" role="group" aria-label="切换公司列表">
+        {[false, true].map(value => (
+          <button key={String(value)} type="button" aria-pressed={recent === value} onClick={() => setRecent(value)}
+            className="discovery-tab min-h-11 text-base font-semibold sm:text-xl">{value ? "最新收录" : "推荐公司"}</button>
+        ))}
+      </div>
+      <Link href="/companies" className="inline-flex min-h-11 shrink-0 items-center gap-1.5 text-sm font-semibold text-primary-deep hover:underline">
+        全部公司<ArrowRight className="size-4" />
+      </Link>
+    </div>
+    {isPending ? <CompanyListSkeleton /> : error && !data ? (
+      <p role="status" className="py-6 text-sm">公司数据暂时不可用，请稍后再试
+        <button className="ml-2 min-h-11 text-primary underline" onClick={() => void refetch()}>重试</button>
+      </p>
+    ) : !data?.length ? <p className="py-6 text-sm text-muted-foreground">首批公司正在审核入库，欢迎稍后再来。</p> :
+      <div className="grid gap-4 sm:grid-cols-2">{data.map(company => <DiscoveryCard key={company.id} company={company} />)}</div>}
+  </section>
 }

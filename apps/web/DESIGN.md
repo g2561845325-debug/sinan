@@ -2,7 +2,7 @@
 
 > Living document. Updates ship with code in the same commit.
 
-## Current Web baseline (2026-08)
+## Current Web baseline (2026-12)
 
 桌面 Web 与移动 Web 统一采用轻量网页体系；原生 iOS 保留 Solid 立体风格。
 当前网页视觉基线借鉴 Glassdoor 的公司/评价信息架构与 Apple 的视觉纪律：
@@ -13,7 +13,9 @@
 - `WebEmptyState`: 统一空数据、无结果和无权限状态。
 - `WebNav`、`WebSearchField`、`FilterChip`、`TrustBadge`、`ScoreBadge` 是网页优先组件。
 - `SolidButton`、`SolidCard`、`SolidTopbar` 仅作为迁移兼容层；新 Web 业务页面禁止新增引用，原生 App 不受影响。
-- 公司页以评价为首屏内容，右侧集中评分分布、可信说明与公司 MBTI（CBTI）证据。
+- 首页以搜索、打分与职场社区为主入口。白色信息卡使用 16px 圆角和细边框，强调操作使用深绿色，浅薄荷色用于搜索和提示区域。
+- 公司页保留长评价，独立五星打分使用同一套五维标签。没有评价时显示公司社区和提问入口，不显示空的评分分布或 CBTI。
+- 社区在桌面展示话题、信息流和公司入口，移动端优先展示发帖、回复与横向话题选择。匿名发帖必须说明可见范围与审核状态。
 
 历史 Solid C 端章节保留用于回溯，不再代表当前 Web 规范。
 

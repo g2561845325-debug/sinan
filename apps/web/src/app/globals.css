@@ -7,7 +7,7 @@
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
-  --font-sans: Inter, -apple-system, BlinkMacSystemFont, "PingFang SC", "Noto Sans SC", "Microsoft YaHei", sans-serif;
+  --font-sans: Inter, -apple-system, BlinkMacSystemFont, "PingFang SC", "Noto Sans SC", "Noto Sans CJK SC", "Microsoft YaHei", sans-serif;
   --font-mono: "SFMono-Regular", Consolas, "Liberation Mono", monospace;
   --font-heading: var(--font-sans);
 
@@ -135,18 +135,19 @@
 
 :root {
   /* V1 semantic palette. Legacy aliases keep existing Web components compatible. */
+  --discovery-bg: #e8f9f1;
   --background-primary: #FFFFFF;
-  --background-secondary: #F8F8FA;
-  --background-hover: #F5F5F7;
+  --background-secondary: #f5f8f7;
+  --background-hover: #f0f6f3;
   --surface-primary: #FFFFFF;
-  --text-primary: #17171C;
-  --text-secondary: #666670;
+  --text-primary: #131f1c;
+  --text-secondary: #5b6764;
   --text-tertiary: #858590;
-  --border-default: #E8E8ED;
+  --border-default: #dfe6e3;
   --border-strong: #D5D5DE;
-  --brand-primary: #147D55;
-  --brand-hover: #0E6444;
-  --brand-soft: #EAF5EE;
+  --brand-primary: #008653;
+  --brand-hover: #006d45;
+  --brand-soft: #e7f8ef;
   --brand-border: #C7E5D2;
   --background: var(--background-primary);
   --foreground: var(--text-primary);
@@ -226,7 +227,12 @@
   --card-foreground: oklch(0.985 0 0);
   --popover: oklch(0.205 0 0);
   --popover-foreground: oklch(0.985 0 0);
-  --primary: oklch(0.922 0 0);
+  --primary: #63dfad;
+  --primary-deep: #81e5bf;
+  --primary-hover: #51ca9b;
+  --primary-tint: #163d31;
+  --discovery-bg: #18322b;
+  --muted-hover: #263831;
   --primary-foreground: oklch(0.205 0 0);
   --secondary: oklch(0.269 0 0);
   --secondary-foreground: oklch(0.985 0 0);
@@ -290,16 +296,9 @@
     overflow-wrap: break-word;
   }
 
-  /* ─── SOTA CJK typography ───────────────────────────────────────
-     Latin text breaks on spaces, CJK text breaks anywhere. The
-     default browser rule allows breaking inside CJK runs whenever
-     the next-glyph doesn't fit, which fragments 2–4 character
-     words onto separate lines. These three properties together
-     give us the same discipline a print editor would: keep CJK
-     compound words together, but still allow break opportunities
-     at sensible spots (after 。、「、etc). */
+  /* Keep Chinese line breaks natural in narrow columns. */
   body {
-    word-break: keep-all;
+    word-break: normal;
     overflow-wrap: anywhere;
     line-break: strict;
   }
@@ -440,100 +439,68 @@
 
   .web-nav-inner {
     display: flex;
-    width: 100%;
     max-width: var(--container-page);
-    min-height: 4rem;
+    min-height: 72px;
     margin: 0 auto;
-    align-items: center;
-    gap: 1rem;
     padding: 0 2rem;
+    align-items: center;
+    gap: 3.5rem;
   }
 
   .web-brand {
     display: inline-flex;
-    flex-shrink: 0;
     align-items: center;
-    gap: 0.55rem;
-    color: var(--foreground);
-    font-size: 1.05rem;
-    font-weight: 700;
-    letter-spacing: 0;
+    gap: .55rem;
     min-height: 44px;
+    font-size: 1.5rem;
+    font-weight: 800;
+    white-space: nowrap;
+    letter-spacing: -.04em;
   }
 
   .web-brand-mark {
-    display: inline-flex;
-    width: 1.75rem;
-    height: 1.75rem;
-    align-items: center;
-    justify-content: center;
-    border-radius: 999px;
-    color: var(--primary);
-  }
-
-  .web-nav-search {
-    display: inline-flex;
-    min-width: 15rem;
-    max-width: 26rem;
-    margin-left: 1rem;
-    flex: 1;
-    align-items: center;
-    gap: 0.55rem;
-    min-height: 44px;
-    border: 1px solid var(--border);
-    border-radius: 10px;
-    background: var(--card);
-    color: var(--muted-foreground);
-    padding: 0.58rem 0.75rem;
-    font-size: 0.8125rem;
-    transition: border-color 150ms ease, background 150ms ease;
-  }
-
-  .web-nav-search:hover {
-    border-color: var(--border);
-    background: var(--muted-hover);
-  }
-
-  .web-nav-search kbd {
-    margin-left: auto;
-    border: 1px solid var(--border);
-    border-radius: 0.35rem;
-    padding: 0.05rem 0.35rem;
-    color: var(--muted-foreground);
-    font-size: 0.7rem;
+    display: grid;
+    place-items: center;
+    width: 35px;
+    height: 35px;
+    border-radius: 11px 11px 11px 3px;
+    background: var(--primary);
+    color: var(--primary-foreground);
   }
 
   .web-nav-links {
     display: flex;
-    align-items: stretch;
-    gap: 1.5rem;
-    margin-left: 1.5rem;
+    gap: 2rem;
     white-space: nowrap;
   }
 
   .web-nav-links a {
     display: inline-flex;
-    min-height: 4rem;
+    position: relative;
+    min-height: 72px;
     align-items: center;
-    border-bottom: 2px solid transparent;
-    color: var(--muted-foreground);
-    font-size: 0.875rem;
+    font-size: .95rem;
     font-weight: 600;
   }
 
-  .web-nav-links a:hover {
-    color: var(--foreground);
+  .web-nav-links a:hover,
+  .web-nav-links a.is-active {
+    color: var(--primary);
   }
 
-  .web-nav-links a.is-active {
-    border-bottom-color: var(--primary);
-    color: var(--foreground);
+  .web-nav-links a.is-active::after {
+    content: "";
+    position: absolute;
+    inset: auto 0 0;
+    height: 3px;
+    border-radius: 3px 3px 0 0;
+    background: currentColor;
   }
 
   .web-nav-actions {
     display: flex;
     align-items: center;
-    gap: 0.25rem;
+    gap: .5rem;
     margin-left: auto;
   }
 
@@ -649,63 +616,17 @@
   }
 }
 
-@media (max-width: 767px) {
-  .web-nav-inner {
-    min-height: 3.5rem;
-    gap: 0.5rem;
-    padding-inline: 1rem;
-  }
-
-  .web-nav-search {
-    min-width: 0;
-    flex: 0 0 auto;
-    margin-left: 0;
-    border-color: transparent;
-    background: transparent;
-    padding: 0.5rem;
-  }
-
-  .web-nav-search span,
-  .web-nav-search kbd,
-  .web-nav-links {
-    display: none;
-  }
-
-  .web-nav-search:hover {
-    background: var(--muted);
-  }
-
-  .web-nav-inner > .web-nav-actions {
-    gap: 0;
-  }
+@media (width < 64rem) {
+  .web-nav-links { display: none; }
+  .web-nav-inner { min-height: 64px; gap: .25rem; }
+  .web-nav-actions { gap: .25rem; }
 }
 
-@media (max-width: 1199px) {
-  .web-nav-inner {
-    gap: 0.75rem;
-  }
-
-  .web-nav-search {
-    min-width: 0;
-    max-width: none;
-    margin-left: 0;
-    flex: 0 0 auto;
-    border-color: transparent;
-    background: transparent;
-    padding: 0.5rem;
-    width: 44px;
-    justify-content: center;
-  }
-
-  .web-nav-search span,
-  .web-nav-search kbd,
-  .web-nav-links {
-    display: none;
-  }
-
-  .web-nav-inner > .web-nav-actions {
-    gap: 0;
-  }
+@media (width < 40rem) {
+  .web-nav-inner { padding-inline: 1rem .5rem; }
+  .web-brand { font-size: 1.3rem; }
+  .web-brand-mark { width: 32px; height: 32px; }
+  .web-nav-actions { gap: 0; }
 }
 
 /* Respect user OS-level reduced-motion preference.
@@ -722,5 +643,70 @@
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
+  }
+}
+
+@layer components {
+  .discovery-hero {
+    background: var(--discovery-bg);
+  }
+
+  .discovery-heading {
+    font-size: clamp(1.9rem, 4vw, 3.35rem);
+    font-weight: 800;
+    letter-spacing: -.045em;
+    line-height: 1.25;
+  }
+
+  .discovery-heading span {
+    position: relative;
+    color: var(--primary);
+  }
+
+  .discovery-heading span::after {
+    content: "";
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: -.12em;
+    height: .23em;
+    border-top: .085em solid #38ce8f;
+    border-radius: 50%;
+    transform: rotate(-3deg);
+  }
+
+  .discovery-search {
+    border-color: var(--brand-border);
+    box-shadow: 0 4px 16px rgb(12 81 53 / .08);
+  }
+
+  .discovery-tab {
+    position: relative;
+    color: var(--muted-foreground);
+    padding-bottom: .625rem;
+  }
+
+  .discovery-tab[aria-pressed="true"] {
+    color: var(--foreground);
+    font-weight: 700;
+  }
+
+  .discovery-tab[aria-pressed="true"]::after {
+    content: "";
+    position: absolute;
+    inset: auto 0 0;
+    height: 3px;
+    border-radius: 3px;
+    background: var(--primary);
+  }
+
+  .discovery-card {
+    transition: box-shadow 180ms ease, border-color 180ms ease;
+    box-shadow: 0 2px 5px rgb(31 46 41 / .035);
+  }
+
+  .discovery-card:hover {
+    border-color: var(--brand-border);
+    box-shadow: 0 5px 16px rgb(31 46 41 / .07);
   }
 }

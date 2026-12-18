@@ -12,7 +12,7 @@ export function getSafeNextPath(
 
   try {
     const parsed = new URL(value, "https://sinan.local")
-    if (parsed.origin !== "https://sinan.local") return fallback
+    if (parsed.origin !== "https://sinan.local" || parsed.pathname.startsWith("//") || /^\/(login|register)(\/|$)/.test(parsed.pathname)) return fallback
     return `${parsed.pathname}${parsed.search}${parsed.hash}`
   } catch {
     return fallback

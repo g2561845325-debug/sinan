@@ -1,7 +1,8 @@
 "use client"
 
 import { useEffect, useState } from "react"
-import { useParams } from "next/navigation"
+import { useParams, useRouter } from "next/navigation"
+import { withNext } from "@/lib/navigation"
 import Link from "next/link"
 import { ArrowLeft, Award, Mail } from "lucide-react"
 import { IdentityCard, type IdentityCardData } from "@/components/identity/identity-card"
@@ -32,6 +33,7 @@ type UserCircle = {
 }
 
 export default function PublicProfilePage() {
+  const router = useRouter()
   const { id } = useParams<{ id: string }>()
   const { user: currentUser } = useAuth()
   const [profile, setProfile] = useState<ProfileData | null>(null)
@@ -72,7 +74,7 @@ export default function PublicProfilePage() {
 
   const startDm = async (introText: string) => {
     if (!currentUser) {
-      window.location.href = "/login"
+      router.push(withNext("/login", "/u/" + id))
       return
     }
     setDmSending(true)
@@ -90,7 +92,7 @@ export default function PublicProfilePage() {
         return
       }
       if (data.kind === "thread") {
-        window.location.href = `/me/inbox/${data.threadId}`
+        router.push(`/me/inbox/${data.threadId}`)
       } else {
         // request queued
         setDmError("已发送请求, 等待对方回应")

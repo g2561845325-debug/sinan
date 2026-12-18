@@ -50,7 +50,7 @@ export function CompanyLeaderboard({ year, month, featured }: CompanyLeaderboard
   }
 
   return (
-    <section className="mt-6 border-y border-border bg-muted/60 py-4 dark:bg-card sm:mt-7 sm:py-5" aria-labelledby="company-leaders-heading">
+    <section className="mt-6 rounded-2xl border border-border bg-muted/60 py-4 dark:bg-card sm:mt-7 sm:py-5" aria-labelledby="company-leaders-heading">
       <div className="flex items-center justify-between gap-2 px-4 sm:gap-4 sm:px-5">
         <div>
           <p className="text-xs font-medium text-emerald-700 dark:text-emerald-400">{selected.label}</p>
@@ -76,7 +76,7 @@ export function CompanyLeaderboard({ year, month, featured }: CompanyLeaderboard
       </div>
 
       <p className="mt-1 px-4 text-xs text-muted-foreground sm:px-5">
-        {ranked ? `按本${period === "year" ? "年度" : "月"}公开评价的平均分排序，每家公司至少 3 条评价。` : `${period === "year" ? "年度" : "本月"}榜单尚待更多公开评价，先看看这些公司。`}
+        {ranked ? `按本${period === "year" ? "年度" : "月"}的平均分排序，每家公司至少 3 份评分。` : `${period === "year" ? "年度" : "本月"}榜单尚待更多评分，先看看这些公司。`}
       </p>
 
       {cards.length ? (
@@ -90,27 +90,27 @@ export function CompanyLeaderboard({ year, month, featured }: CompanyLeaderboard
             <Link
               key={company.id}
               href={`/company/${company.id}`}
-              className="group flex min-h-36 w-[212px] shrink-0 snap-start flex-col rounded-lg border border-border bg-card p-3.5 text-foreground shadow-[0_2px_8px_rgba(20,29,34,0.045)] transition-[border-color,box-shadow,transform] duration-200 ease-[var(--ease-out-quart)] hover:-translate-y-0.5 hover:border-primary/35 hover:shadow-[0_8px_20px_rgba(20,29,34,0.09)] active:translate-y-0 focus-visible:outline-2 focus-visible:outline-ring sm:w-[244px] sm:p-4"
+              className="group flex w-[212px] shrink-0 snap-start flex-col rounded-lg border border-border bg-card p-3.5 text-foreground shadow-[0_2px_8px_rgba(20,29,34,0.045)] transition-[border-color,box-shadow,transform] duration-200 ease-[var(--ease-out-quart)] hover:-translate-y-0.5 hover:border-primary/35 hover:shadow-[0_8px_20px_rgba(20,29,34,0.09)] active:translate-y-0 focus-visible:outline-2 focus-visible:outline-ring sm:w-[244px] sm:p-4"
             >
-              <div className="flex items-start justify-between gap-3">
+              <div className="flex items-center justify-between gap-3">
                 <CompanyLogo name={company.name} website={company.website} logoUrl={company.logoUrl} />
-                <span className="text-xs font-semibold text-muted-foreground">{ranked ? `#${index + 1}` : "未入榜"}</span>
+                {ranked && <span className="text-xs font-semibold text-muted-foreground">#{index + 1}</span>}
               </div>
               <h3 className="mt-2 truncate font-semibold group-hover:underline">{company.name}</h3>
               <p className="mt-0.5 truncate text-xs text-muted-foreground">{company.industry} · {company.city}</p>
-              <div className="mt-auto flex items-center justify-between gap-2 border-t border-border pt-2">
-                {ranked && company.score !== null ? (
+              {ranked && <div className="mt-3 flex items-center justify-between gap-2 border-t border-border pt-2">
+                {company.score !== null && (
                   <span className="inline-flex items-center gap-1 font-semibold tabular-nums"><Star className="size-4 fill-emerald-700 text-emerald-700" aria-hidden="true" />{company.score.toFixed(1)}<span className="text-xs font-normal text-muted-foreground">/ 5</span></span>
-                ) : <span className="text-xs text-muted-foreground">榜单评分待生成</span>}
-                <span className="inline-flex items-center gap-1 text-xs text-muted-foreground">{ranked ? `${company.reviewCount} 条评价` : "查看公司"}<ArrowRight className="size-3.5" aria-hidden="true" /></span>
-              </div>
+                )}
+                <span className="inline-flex items-center gap-1 text-xs text-muted-foreground">{company.reviewCount} 份评分<ArrowRight className="size-3.5" aria-hidden="true" /></span>
+              </div>}
             </Link>
           ))}
         </div>
       ) : (
         <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-border px-4 pt-4 sm:px-5">
           <p className="text-sm text-muted-foreground">暂无可展示的公司。</p>
-          <Link href="/submit/review" className="inline-flex min-h-9 items-center gap-1 text-sm font-semibold text-emerald-700 hover:underline">写评价<ArrowRight className="size-4" aria-hidden="true" /></Link>
+          <Link href="/rate" className="inline-flex min-h-9 items-center gap-1 text-sm font-semibold text-emerald-700 hover:underline">给公司打分<ArrowRight className="size-4" aria-hidden="true" /></Link>
         </div>
       )}
     </section>

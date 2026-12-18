@@ -35,6 +35,8 @@ export type CompanyListItem = {
   createdAt: string
   updatedAt: string
   // aggregated fields (may not be present for all results)
+  employeeStars?: number | null
+  ratingCount?: number
   directionScore?: number
   recommendationRate?: number
   reviewCount?: number

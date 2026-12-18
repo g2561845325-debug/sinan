@@ -1,7 +1,7 @@
 "use client"
 
 import Link from "next/link"
-import { Leaf, Menu, Search } from "lucide-react"
+import { MessagesSquare, Menu, Search } from "lucide-react"
 import type { ReactNode } from "react"
 
 import {
@@ -24,7 +24,7 @@ export function WebNav({
 }: {
   brand?: string
   links?: WebNavLink[]
-  searchHref?: string
+  searchHref?: string | null
   rightSlot?: ReactNode
   className?: string
 }) {
@@ -32,13 +32,8 @@ export function WebNav({
     <header className={cn("web-nav", className)}>
       <div className="web-nav-inner">
         <Link href="/" className="web-brand" aria-label="返回在场首页">
-          <span className="web-brand-mark" aria-hidden="true"><Leaf className="size-[1.15rem]" strokeWidth={2.2} /></span>
+          <span className="web-brand-mark" aria-hidden="true"><MessagesSquare className="size-[23px]" strokeWidth={2.4} /></span>
           <span>{brand}</span>
-        </Link>
-
-        <Link href={searchHref} className="web-nav-search" aria-label="搜索公司">
-          <Search className="size-4" aria-hidden="true" />
-          <span>搜索公司</span>
         </Link>
 
         <nav className="web-nav-links" aria-label="主导航">
@@ -50,22 +45,22 @@ export function WebNav({
         </nav>
 
         <div className="web-nav-actions">
+          {searchHref && <Link href={searchHref} aria-label="搜索公司" className="grid size-11 place-items-center rounded-full hover:bg-muted max-[360px]:hidden">
+            <Search className="size-5" aria-hidden="true" />
+          </Link>}
           {rightSlot}
           <DropdownMenu>
             <DropdownMenuTrigger
               className={cn(
                 webButtonVariants({ variant: "quiet", size: "icon" }),
-                // Responsive utilities replace the old .web-mobile-menu CSS:
-                // that rule needed !important to beat these same utilities on
-                // desktop, which in turn made the button invisible on mobile.
-                "hidden max-[1200px]:inline-flex min-[1200px]:hidden",
+                "inline-flex lg:hidden",
               )}
               aria-label="打开菜单"
             >
-              <Menu className="size-4" aria-hidden="true" />
+              <Menu className="size-5" aria-hidden="true" />
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" className="min-w-40">
-              {links.map((link) => (
+              {[...links, { href: "/rate", label: "给公司打分", active: false }, { href: "/submit/review", label: "写评价", active: false }].map((link) => (
                 <DropdownMenuItem
                   key={link.href}
                   render={<Link href={link.href} aria-current={link.active ? "page" : undefined} />}

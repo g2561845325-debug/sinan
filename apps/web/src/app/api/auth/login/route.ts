@@ -1,47 +1,17 @@
 import { NextRequest, NextResponse } from "next/server"
-import { and, eq, isNull, or } from "drizzle-orm"
+import { and, eq, isNull } from "drizzle-orm"
 import { users } from "@/db/schema/users"
 import { verifyPassword, setAuthCookie } from "@/lib/server/auth"
-import { checkRateLimit, getRateLimitKey } from "@/lib/server/rate-limit"
+import { limitAccountAction, readCredentials } from "@/lib/server/credentials"
 import { isDevAuthEnabled } from "@/lib/server/dev-auth"
 
 export async function POST(request: NextRequest) {
   const nativeClient = request.headers.get("x-sinan-client") === "ios"
-  let body: Record<string, unknown>
-  try {
-    body = await request.json()
-  } catch {
-    return NextResponse.json({ error: "Invalid JSON body" }, { status: 400 })
-  }
-
-  const email = body.email ? String(body.email).trim().toLowerCase() : undefined
-  const phone = body.phone ? String(body.phone).trim() : undefined
-  const password = String(body.password ?? "")
-
-  if (!email && !phone) {
-    return NextResponse.json(
-      { error: "Email or phone is required" },
-      { status: 400 }
-    )
-  }
-
-  if (!password) {
-    return NextResponse.json(
-      { error: "Password is required" },
-      { status: 400 }
-    )
-  }
-
-  // Rate limit only actual login attempts (after validation passes),
-  // so typos and format errors don't consume the quota.
-  const rlKey = `login:${getRateLimitKey(request, "/api/auth/login")}`
-  const rl = checkRateLimit(rlKey, { maxRequests: 5, windowSeconds: 60 })
-  if (!rl.allowed) {
-    return NextResponse.json(
-      { error: "Too many login attempts", retryAfter: rl.retryAfter },
-      { status: 429 }
-    )
-  }
+  const body = await readCredentials(request)
+  if (!body) return NextResponse.json({ error: "Invalid account or password" }, { status: 400 })
+  const { email, phone, password } = body
+  const limited = await limitAccountAction(request, "login", 5, 60)
+  if (limited) return limited
 
   // Explicit local-only preview mode. Missing production configuration must
   // fail closed instead of exposing hard-coded development identities.
@@ -90,57 +60,28 @@ export async function POST(request: NextRequest) {
   try {
     const { db } = await import("@/db/client")
 
-    const emailOrPhoneChecks: ReturnType<typeof eq>[] = []
-    if (email) emailOrPhoneChecks.push(eq(users.email, email))
-    if (phone) emailOrPhoneChecks.push(eq(users.phone, phone))
+    const [user] = await db.select({
+      id: users.id, displayName: users.displayName, role: users.role, trustLevel: users.trustLevel,
+      passwordHash: users.passwordHash, sessionVersion: users.sessionVersion,
+    }).from(users).where(and(
+      isNull(users.deletedAt), eq(users.status, "active"),
+      email ? eq(users.email, email) : eq(users.phone, phone!),
+    )).limit(1)
 
-    const [user] = await db
-      .select()
-      .from(users)
-      .where(
-        and(
-          isNull(users.deletedAt),
-          eq(users.status, "active"),
-          or(...emailOrPhoneChecks)
-        )
-      )
-      .limit(1)
-
-    if (!user || !user.passwordHash) {
-      return NextResponse.json(
-        { error: "Invalid credentials" },
-        { status: 401 }
-      )
+    // Do one scrypt even on a miss to reduce timing differences.
+    const dummy = "00".repeat(16) + ":" + "00".repeat(64)
+    const valid = await verifyPassword(password, user?.passwordHash ?? dummy)
+    if (!valid || !user?.passwordHash) {
+      return NextResponse.json({ error: "Invalid credentials" }, { status: 401 })
     }
-
-    const valid = await verifyPassword(password, user.passwordHash)
-    if (!valid) {
-      return NextResponse.json(
-        { error: "Invalid credentials" },
-        { status: 401 }
-      )
-    }
-
-    // Update last login
-    await db
-      .update(users)
-      .set({ lastLoginAt: new Date() })
-      .where(eq(users.id, user.id))
-
-    const token = await setAuthCookie({ userId: user.id, role: user.role })
-
+    await db.update(users).set({ lastLoginAt: new Date() }).where(eq(users.id, user.id))
+    const token = await setAuthCookie({ userId: user.id, role: user.role, version: user.sessionVersion })
     return NextResponse.json({
-      user: {
-        id: user.id,
-        displayName: user.displayName,
-        role: user.role,
-      }, ...(nativeClient ? { token } : {}),
-    })
-  } catch (error) {
-    console.error("POST /api/auth/login failed:", error)
-    return NextResponse.json(
-      { error: "Database not configured" },
-      { status: 503 }
-    )
+      user: { id: user.id, displayName: user.displayName, role: user.role, trustLevel: user.trustLevel },
+      ...(nativeClient ? { token } : {}),
+    }, { headers: { "Cache-Control": "no-store" } })
+  } catch {
+    console.error("Login unavailable")
+    return NextResponse.json({ error: "Service unavailable" }, { status: 503 })
   }
 }

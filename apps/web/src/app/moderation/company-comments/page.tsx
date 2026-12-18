@@ -28,18 +28,18 @@ export default async function CommentQueue() {
   const queue = await db.select({
     id: posts.id, companyId: posts.companyId, name: companies.name, content: posts.content,
     thread: root.content, date: posts.createdAt,
-  }).from(posts).innerJoin(companies, eq(posts.companyId, companies.id))
+  }).from(posts).leftJoin(companies, eq(posts.companyId, companies.id))
     .leftJoin(root, eq(posts.parentId, root.id)).where(and(
-      listedCompany, eq(companies.reviewStatus, "reviewable"), isNull(companies.deletedAt),
+      or(isNull(posts.companyId), and(listedCompany, eq(companies.reviewStatus, "reviewable"), isNull(companies.deletedAt))),
       eq(posts.status, "pending"), isNull(posts.deletedAt), ne(posts.authorUserId, moderator.userId),
       or(isNull(posts.parentId), and(eq(root.status, "visible"), isNull(root.deletedAt))),
     )).orderBy(asc(posts.createdAt), asc(posts.id)).limit(50)
   return <section className="mx-auto max-w-3xl px-4 py-8">
     <Link className="text-sm text-primary" href="/moderation/reviews">返回评价审核</Link>
-    <h1 className="mt-3 text-2xl font-semibold">公司讨论审核</h1>
+    <h1 className="mt-3 text-2xl font-semibold">职场社区审核</h1>
     {!queue.length && <p className="mt-5 text-muted-foreground">暂无待处理的讨论。</p>}
     {queue.map(item => <article key={item.id} className="mt-5 rounded-xl border border-border p-5 [overflow-wrap:anywhere]">
-      <Link className="font-semibold text-primary" href={"/company/" + item.companyId + "#discussion"}>{item.name}</Link>
+      <Link className="font-semibold text-primary" href={item.companyId ? "/company/" + item.companyId + "/community" : "/community"}>{item.name || "全站社区"}</Link>
       <time className="ml-3 text-xs text-muted-foreground">{item.date.toLocaleString("zh-CN", { timeZone: "Asia/Shanghai" })}</time>
       {item.thread && <blockquote className="mt-3 rounded-lg bg-muted p-3 text-sm">{item.thread}</blockquote>}
       <p className="my-4 whitespace-pre-wrap">{item.content}</p>

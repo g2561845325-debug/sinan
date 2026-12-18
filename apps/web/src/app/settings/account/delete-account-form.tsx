@@ -1,7 +1,7 @@
 "use client"
 
 import { useState } from "react"
-import { useRouter } from "next/navigation"
+import { notifySessionChange } from "@/lib/auth-context"
 
 import { WebButton } from "@/components/ui/web-button"
 import { Input } from "@/components/ui/input"
@@ -9,7 +9,6 @@ import { Input } from "@/components/ui/input"
 const CONFIRMATION = "DELETE"
 
 export function DeleteAccountForm() {
-  const router = useRouter()
   const [confirmation, setConfirmation] = useState("")
   const [error, setError] = useState<string | null>(null)
   const [submitting, setSubmitting] = useState(false)
@@ -31,8 +30,8 @@ export function DeleteAccountForm() {
         return
       }
 
-      router.replace("/")
-      router.refresh()
+      notifySessionChange()
+      window.location.replace("/")
     } catch {
       setError("网络异常，请稍后再试")
     } finally {

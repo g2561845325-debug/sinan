@@ -1,8 +1,8 @@
-import { and, desc, eq, gte, inArray, isNull, lt, sql } from "drizzle-orm"
+import { and, desc, eq, gte, isNull, lt, sql } from "drizzle-orm"
 
 import { companies } from "@/db/schema/companies"
 import { listedCompany } from "@/lib/server/directory/visibility"
-import { reviews } from "@/db/schema/reviews"
+import { ratingSamples } from "@/db/schema/company-ratings"
 import { curatedCompanyFacts } from "@/lib/curated-companies"
 
 export type CompanyLeader = {
@@ -88,22 +88,20 @@ export async function getCompanyLeaderboard(): Promise<CompanyLeaderboardData> {
         industry: companies.industry,
         website: companies.website,
         logoUrl: companies.logoUrl,
-        score: sql<number>`round(avg(${reviews.directionScore})::numeric, 2)`,
-        reviewCount: sql<number>`count(${reviews.id})`,
+        score: sql<number>`round(avg(${ratingSamples.score})::numeric, 2)`,
+        reviewCount: sql<number>`count(*)`,
       })
-      .from(reviews)
-      .innerJoin(companies, eq(reviews.companyId, companies.id))
+      .from(ratingSamples)
+      .innerJoin(companies, eq(ratingSamples.companyId, companies.id))
       .where(and(
-        gte(reviews.createdAt, start),
-        lt(reviews.createdAt, end),
-        inArray(reviews.status, ["visible", "limited_visible"]),
-        isNull(reviews.deletedAt),
+        gte(ratingSamples.submittedAt, start),
+        lt(ratingSamples.submittedAt, end),
         listedCompany, eq(companies.reviewStatus, "reviewable"),
         isNull(companies.deletedAt),
       ))
       .groupBy(companies.id)
-      .having(sql`count(${reviews.id}) >= 3`)
-      .orderBy(sql`avg(${reviews.directionScore}) DESC`, sql`count(${reviews.id}) DESC`)
+      .having(sql`count(*) >= 3`)
+      .orderBy(sql`avg(${ratingSamples.score}) DESC`, sql`count(*) DESC`)
       .limit(8)
 
     const [annualRows, monthlyRows, featuredRows] = await Promise.all([
@@ -131,7 +129,7 @@ export async function getCompanyLeaderboard(): Promise<CompanyLeaderboardData> {
       industry: row.industry,
       website: row.website,
       logoUrl: row.logoUrl,
-      score: Number(row.score) / 2,
+      score: Number(row.score),
       reviewCount: Number(row.reviewCount),
     }))
 

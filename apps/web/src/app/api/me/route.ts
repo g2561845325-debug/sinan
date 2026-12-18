@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server"
-import { getAuthUser } from "@/lib/server/auth"
+import { favoriteCompaniesFor } from "@/lib/server/company-favorites"
+import { getAuthUserFromRequest } from "@/lib/server/auth"
 import { checkRateLimit, getRateLimitKey } from "@/lib/server/rate-limit"
 
 // ---------------------------------------------------------------------------
@@ -256,7 +257,7 @@ export async function GET(request: NextRequest) {
     )
   }
 
-  const authUser = await getAuthUser()
+  const authUser = await getAuthUserFromRequest(request)
 
   // Default fallback when not authenticated
   const emptyResponse = (): DashboardResponse => ({
@@ -275,6 +276,7 @@ export async function GET(request: NextRequest) {
   }
 
   let dbUser: DashboardUser | null = null
+  let favoriteCompanies: FavoriteCompany[] = []
   let myReviews: MyReview[] = []
   let verifications: VerificationSummary[] = []
   let invites: InviteStats = { total: 0, used: 0, unused: [] }
@@ -403,7 +405,11 @@ export async function GET(request: NextRequest) {
 
     // Invite stats
     const { getInviteStats } = await import("@/lib/server/invites")
-    const inviteData = await getInviteStats(authUser.userId)
+    const [inviteData, favorites] = await Promise.all([
+      getInviteStats(authUser.userId),
+      favoriteCompaniesFor(authUser.userId),
+    ])
+    favoriteCompanies = favorites
     invites = {
       total: inviteData.total,
       used: inviteData.used,
@@ -418,7 +424,7 @@ export async function GET(request: NextRequest) {
     // A deployed dashboard must not turn a database outage into a successful
     // response containing fabricated account state. Local development can
     // still render the static shell while the database is being configured.
-    if (process.env.NEXT_PUBLIC_APP_ENV === "staging" || process.env.NEXT_PUBLIC_APP_ENV === "production") {
+    if (process.env.DATABASE_URL || process.env.NEXT_PUBLIC_APP_ENV === "staging" || process.env.NEXT_PUBLIC_APP_ENV === "production") {
       return NextResponse.json({ error: "Service unavailable" }, { status: 503 })
     }
     dbUser = null
@@ -433,7 +439,7 @@ export async function GET(request: NextRequest) {
     dailyTasks: getDefaultDailyTasks(),
     badges: getDefaultBadges(),
     myReviews,
-    favoriteCompanies: [],
+    favoriteCompanies,
     verifications,
     invites,
   } satisfies DashboardResponse)

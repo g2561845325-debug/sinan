@@ -23,7 +23,7 @@ function SearchContent() {
 function SearchResults({ initialQuery }: { initialQuery: string }) {
   const [query, setQuery] = useState(initialQuery)
   const [debouncedQuery, setDebouncedQuery] = useState(initialQuery)
-  const catalogQuery = useCompanySearch()
+  const catalogQuery = useCompanySearch({}, !debouncedQuery.trim())
   const searchQuery = useCompanySearch(
     { q: debouncedQuery },
     Boolean(debouncedQuery.trim()),
@@ -79,8 +79,8 @@ function SearchResults({ initialQuery }: { initialQuery: string }) {
         />
       ) : null}
       {results.length > 0 && (
-        <div aria-busy={loading} className="border-t border-border">
-          {results.length === 50 ? <Link className="block py-3 text-sm font-medium text-primary-deep underline" href={`/companies?q=${encodeURIComponent(debouncedQuery)}`}>查看全部匹配公司</Link> : null}
+        <div aria-busy={loading} className="grid gap-4 sm:grid-cols-2">
+          {results.length === 50 ? <Link className="col-span-full block py-3 text-sm font-medium text-primary-deep underline" href={`/companies?q=${encodeURIComponent(debouncedQuery)}`}>查看全部匹配公司</Link> : null}
           {results.map((company) => (
             <CompanyCard key={company.id} company={company} query={debouncedQuery} />
           ))}

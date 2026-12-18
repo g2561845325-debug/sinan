@@ -7,9 +7,11 @@ import {
   useEffect,
   useMemo,
   useState,
+  useRef,
   type ReactNode,
 } from "react"
-import { useRouter } from "next/navigation"
+import { toast } from "sonner"
+import { useQueryClient } from "@tanstack/react-query"
 
 // ── Types ──────────────────────────────────────────────────────────────────
 
@@ -46,85 +48,96 @@ export type RegisterParams = {
 
 const AuthContext = createContext<AuthState | null>(null)
 
+const channelName = "zaichang-session"
+
+export function notifySessionChange() {
+  if (typeof BroadcastChannel === "undefined") return
+  const channel = new BroadcastChannel(channelName)
+  channel.postMessage("changed")
+  channel.close()
+}
+
+function authError(status: number, seconds: number) {
+  switch (status) {
+    case 400: return "请检查账号格式和密码长度"
+    case 401: return "账号或密码不正确，请重新输入"
+    case 403: return "当前为邀请注册，请输入邀请码"
+    case 409: return "该账号已注册，请直接登录"
+    case 422: return "邀请码无效或已被使用"
+    case 429: return "尝试次数过多，请在 " + (seconds > 60 ? Math.ceil(seconds / 60) + " 分钟" : seconds + " 秒") + "后重试"
+    default: return "账号服务暂时不可用，请稍后再试"
+  }
+}
+
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<AuthUser | null>(null)
   const [loading, setLoading] = useState(true)
-  const router = useRouter()
+  const client = useQueryClient()
+  const revision = useRef(0)
 
   const refresh = useCallback(async () => {
+    const id = ++revision.current
     try {
-      const res = await fetch("/api/auth/me")
-      if (!res.ok) {
-        setUser(null)
-        return
-      }
-      const data = await res.json()
-      setUser(data.user ?? null)
+      const res = await fetch("/api/auth/me", { cache: "no-store" })
+      const data = res.ok ? await res.json() : null
+      if (id === revision.current) setUser(data?.user ?? null)
     } catch {
-      setUser(null)
+      if (id === revision.current) setUser(null)
     } finally {
-      setLoading(false)
+      if (id === revision.current) setLoading(false)
     }
   }, [])
 
-  // Check auth on mount. This is the canonical "fetch once on mount" pattern
-  // — React 19's set-state-in-effect rule flags it, but the alternative
-  // (useSyncExternalStore) requires a global store and the cascading render
-  // only happens once on first mount.
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect
-    refresh()
-  }, [refresh])
+    void refresh()
+    const channel = typeof BroadcastChannel === "undefined" ? null : new BroadcastChannel(channelName)
+    if (channel) channel.onmessage = () => {
+      client.clear()
+      void refresh()
+    }
+    function restore(event: PageTransitionEvent) {
+      if (event.persisted) void refresh()
+    }
+    window.addEventListener("pageshow", restore)
+    return () => { channel?.close(); window.removeEventListener("pageshow", restore) }
+  }, [client, refresh])
 
-  const login = useCallback(async (params: LoginParams) => {
+  const authenticate = useCallback(async (action: "login" | "register", params: RegisterParams) => {
     try {
-      const res = await fetch("/api/auth/login", {
+      const res = await fetch("/api/auth/" + action, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(params),
       })
       const data = await res.json()
-      if (!res.ok) {
-        return { error: data.error ?? "登录失败" }
-      }
+      if (!res.ok || !data.user) return { error: authError(res.status, data.retryAfter ?? 60) }
+      revision.current++
+      client.clear()
       setUser(data.user)
+      setLoading(false)
+      notifySessionChange()
       return {}
     } catch {
       return { error: "网络错误，请稍后重试" }
     }
-  }, [])
+  }, [client])
 
-  const register = useCallback(async (params: RegisterParams) => {
-    try {
-      const res = await fetch("/api/auth/register", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(params),
-      })
-      const data = await res.json()
-      if (!res.ok) {
-        return { error: data.error ?? "注册失败" }
-      }
-      setUser(data.user)
-      return {}
-    } catch {
-      return { error: "网络错误，请稍后重试" }
-    }
-  }, [])
+  const login = useCallback((params: LoginParams) => authenticate("login", params), [authenticate])
+  const register = useCallback((params: RegisterParams) => authenticate("register", params), [authenticate])
 
   const logout = useCallback(async () => {
-    // Clear the httpOnly cookie via a simple endpoint or just clear state
-    // The cookie is httpOnly so we can't delete it from JS.
-    // We'll create a logout endpoint, but for now just clear local state
-    // and redirect — the cookie will expire eventually.
     try {
-      await fetch("/api/auth/logout", { method: "POST" })
+      const response = await fetch("/api/auth/logout", { method: "POST" })
+      if (!response.ok) throw new Error()
+      revision.current++
+      client.clear()
+      notifySessionChange()
+      window.location.replace("/")
     } catch {
-      // If logout endpoint doesn't exist yet, just clear local state
+      toast.error("退出失败，请检查网络后重试")
     }
-    setUser(null)
-    router.push("/")
-  }, [router])
+  }, [client])
 
   const value = useMemo<AuthState>(
     () => ({ user, loading, login, register, logout, refresh }),

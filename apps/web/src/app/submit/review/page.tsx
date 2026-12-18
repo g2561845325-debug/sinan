@@ -261,10 +261,10 @@ export default function SubmitReviewPage() {
     )
   }
 
-  return <SubmitReviewForm />
+  return <SubmitReviewForm key={user.id} userId={user.id} />
 }
 
-function SubmitReviewForm() {
+function SubmitReviewForm({ userId }: { userId: string }) {
   const router = useRouter()
   const searchParams = useSearchParams()
   const [step, setStep] = useState(0)
@@ -388,7 +388,7 @@ function SubmitReviewForm() {
   // than 7 days, we surface a 'restore?' prompt instead of
   // silently overwriting. The prompt dismisses if the user
   // starts typing.
-  const DRAFT_KEY = "sinan:review-draft:v1"
+  const DRAFT_KEY = "sinan:review-draft:v2:" + userId
   const DRAFT_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000
   const [draftAvailable, setDraftAvailable] = useState<null | { savedAt: number; values: Partial<ReviewForm> }>(null)
   const [draftSavedAt, setDraftSavedAt] = useState<number | null>(null)
@@ -443,7 +443,7 @@ function SubmitReviewForm() {
       } catch {}
     }, 1000)
     return () => window.clearTimeout(handle)
-  }, [watched])
+  }, [watched, DRAFT_KEY])
 
   function restoreDraft() {
     if (!draftAvailable) return
