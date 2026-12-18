@@ -1,5 +1,6 @@
 "use client"
 
+import Link from "next/link"
 import { useEffect, useState } from "react"
 import { Check, Loader2, X } from "lucide-react"
 
@@ -67,7 +68,7 @@ export function ReviewModerationQueue() {
 
   return (
     <section className="mx-auto w-full max-w-4xl px-4 py-8 sm:px-6">
-      <header className="border-b pb-5"><p className="text-sm font-semibold text-primary">内容先审后发</p><h1 className="mt-2 text-2xl font-semibold">评价审核队列</h1></header>
+      <header className="border-b pb-5"><p className="text-sm font-semibold text-primary">内容先审后发</p><h1 className="mt-2 text-2xl font-semibold">评价审核队列</h1><Link href="/moderation/company-comments" className="mt-2 inline-flex min-h-10 items-center text-sm text-primary hover:underline">审核公司讨论</Link></header>
       {error ? <p role="alert" className="mt-4 text-sm text-destructive">{error}</p> : null}
       {loading ? <div className="flex min-h-48 items-center justify-center"><Loader2 className="size-5 animate-spin" /></div> : rows.length === 0 ? (
         <p className="py-16 text-center text-sm text-muted-foreground">当前队列为空</p>

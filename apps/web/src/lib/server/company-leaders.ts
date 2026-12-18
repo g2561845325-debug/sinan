@@ -1,6 +1,7 @@
 import { and, desc, eq, gte, inArray, isNull, lt, sql } from "drizzle-orm"
 
 import { companies } from "@/db/schema/companies"
+import { listedCompany } from "@/lib/server/directory/visibility"
 import { reviews } from "@/db/schema/reviews"
 import { curatedCompanyFacts } from "@/lib/curated-companies"
 
@@ -97,7 +98,7 @@ export async function getCompanyLeaderboard(): Promise<CompanyLeaderboardData> {
         lt(reviews.createdAt, end),
         inArray(reviews.status, ["visible", "limited_visible"]),
         isNull(reviews.deletedAt),
-        eq(companies.reviewStatus, "reviewable"),
+        listedCompany, eq(companies.reviewStatus, "reviewable"),
         isNull(companies.deletedAt),
       ))
       .groupBy(companies.id)
@@ -118,7 +119,7 @@ export async function getCompanyLeaderboard(): Promise<CompanyLeaderboardData> {
         logoUrl: companies.logoUrl,
       })
         .from(companies)
-        .where(and(eq(companies.reviewStatus, "reviewable"), isNull(companies.deletedAt)))
+        .where(and(listedCompany, eq(companies.reviewStatus, "reviewable"), isNull(companies.deletedAt)))
         .orderBy(desc(companies.createdAt))
         .limit(8),
     ])

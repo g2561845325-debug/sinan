@@ -80,8 +80,9 @@ function SearchResults({ initialQuery }: { initialQuery: string }) {
       ) : null}
       {results.length > 0 && (
         <div aria-busy={loading} className="border-t border-border">
+          {results.length === 50 ? <Link className="block py-3 text-sm font-medium text-primary-deep underline" href={`/companies?q=${encodeURIComponent(debouncedQuery)}`}>查看全部匹配公司</Link> : null}
           {results.map((company) => (
-            <CompanyCard key={company.id} company={company} />
+            <CompanyCard key={company.id} company={company} query={debouncedQuery} />
           ))}
         </div>
       )}

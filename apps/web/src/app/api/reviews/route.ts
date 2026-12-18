@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from "next/server"
-import { and, eq, inArray, isNull, desc, gte, lt, or, sql } from "drizzle-orm"
+import { getTableColumns, and, eq, inArray, isNull, desc, gte, lt, or, sql } from "drizzle-orm"
 import { z } from "zod"
 import { companies } from "@/db/schema/companies"
+import { listedCompany } from "@/lib/server/directory/visibility"
 import { reviews } from "@/db/schema/reviews"
 import { toPublicReviewView } from "@/lib/server/review-view"
 import { getAuthUserFromRequest } from "@/lib/server/auth"
@@ -368,6 +369,16 @@ export async function GET(request: NextRequest) {
       inArray(reviews.status, VISIBLE_STATUSES),
     ]
 
+    const community = searchParams.get("scope") === "community"
+    if (community) {
+      conditions.push(isNull(companies.deletedAt), eq(companies.reviewStatus, "reviewable"), listedCompany)
+      const saved = searchParams.get("ids")
+      if (saved !== null) {
+        const ids = z.array(z.string().uuid()).max(50).safeParse(saved.split(","))
+        if (!ids.success) return NextResponse.json({ error: "Invalid review IDs" }, { status: 400 })
+        conditions.push(inArray(reviews.id, ids.data))
+      }
+    }
     if (companyId) {
       conditions.push(eq(reviews.companyId, companyId))
     }
@@ -425,12 +436,13 @@ export async function GET(request: NextRequest) {
     }
 
     // Fetch limit + 1 to determine hasMore
-    const rows = await db
-      .select()
-      .from(reviews)
-      .where(and(...conditions))
-      .orderBy(...orderBy)
-      .limit(limit + 1)
+    const rows = community
+      ? await db.select({
+          ...getTableColumns(reviews),
+          company: { name: companies.name, shortName: companies.shortName, city: companies.city, industry: companies.industry },
+        }).from(reviews).innerJoin(companies, eq(companies.id, reviews.companyId))
+          .where(and(...conditions)).orderBy(...orderBy).limit(limit + 1)
+      : await db.select().from(reviews).where(and(...conditions)).orderBy(...orderBy).limit(limit + 1)
 
     const hasMore = rows.length > limit
     const resultRows = hasMore ? rows.slice(0, limit) : rows
@@ -451,6 +463,7 @@ export async function GET(request: NextRequest) {
       return {
         id: view.id,
         companyId: view.companyId,
+        ...("company" in row ? { company: row.company } : {}),
         title: view.title,
         content: view.content,
         summary: view.summary,

@@ -16,10 +16,11 @@ export function SolidSearchInput({
       <Search className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
       <span className="sr-only">搜索公司</span>
       <Input
+        maxLength={160}
         value={value}
         onChange={(event) => onChange(event.target.value)}
-        placeholder="搜索公司"
-        className="min-w-0 border-0 bg-transparent px-0 text-foreground shadow-none placeholder:text-muted-foreground focus-visible:ring-0"
+        placeholder="公司、学校、简称或股票代码"
+        className="min-w-0 border-0 bg-transparent pl-0 pr-7 text-foreground shadow-none placeholder:text-muted-foreground focus-visible:ring-0"
       />
     </label>
   )

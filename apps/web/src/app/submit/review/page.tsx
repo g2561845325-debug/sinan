@@ -346,23 +346,15 @@ function SubmitReviewForm() {
       active = false
     }
   }, [selectedCompanyId])
-  const allCompanies = useMemo(() => [...searchResults, ...companySelection.addedCompanies], [searchResults, companySelection.addedCompanies])
   const normalizedCompanyQuery = companySelection.query.trim().toLowerCase()
+  // Keep the service's relevance order for brand names, codes and multiple terms.
   const matchedCompanies = useMemo(() => {
     if (!normalizedCompanyQuery) return []
-    return allCompanies.filter((company) => {
-      const aliases = [
-        company.name,
-        (company as Company).registeredName ?? (company as CompanyListItem).shortName ?? "",
-        (company as Company).englishName ?? "",
-        (company as CompanyListItem).aliases ?? [],
-      ]
-        .flat()
-        .filter((v): v is string => typeof v === "string")
-        .map((s) => s.toLowerCase())
-      return aliases.some((alias) => alias.includes(normalizedCompanyQuery))
-    })
-  }, [allCompanies, normalizedCompanyQuery])
+    const pending = companySelection.addedCompanies.filter(company =>
+      company.name.toLowerCase().includes(normalizedCompanyQuery) &&
+      !searchResults.some(result => result.id === company.id))
+    return [...searchResults, ...pending]
+  }, [searchResults, companySelection.addedCompanies, normalizedCompanyQuery])
   const similarCompanies = useMemo(
     () =>
       companySelection.mode === "adding"
@@ -381,7 +373,7 @@ function SubmitReviewForm() {
   )
   const shouldShowNoResult =
     normalizedCompanyQuery.length >= 2 &&
-    matchedCompanies.length === 0 &&
+    !searchLoading && !searchError && matchedCompanies.length === 0 &&
     companySelection.selectedCompany === null &&
     companySelection.mode === "searching"
   const selectedCompanyReviewable =
@@ -881,7 +873,7 @@ function SubmitReviewForm() {
                           type="button"
                           variant={companySelection.selectedCompany?.id === company.id ? "dark" : "secondary"}
                           size="sm"
-                          className="w-full justify-start"
+                          className="h-auto min-h-11 w-full flex-wrap justify-start whitespace-normal text-left"
                           onClick={() => selectCompany(company)}
                         >
                           <span>{company.name}</span>

@@ -18,12 +18,12 @@ export default async function CommunityReviewDetailPage({ params }: { params: Pr
   }
   if (!company || !review) notFound()
 
-  return <main className="mx-auto w-full max-w-3xl px-4 py-6 sm:px-6 sm:py-8">
-    <header className="flex items-center gap-4 border-b border-border pb-4">
+  return <main className="min-h-screen bg-[#f5f7f6] px-3 py-5 sm:px-6 sm:py-8">
+    <header className="mx-auto flex max-w-3xl items-center gap-2 pb-4">
       <Link href="/community" aria-label="返回社区" className="grid size-10 shrink-0 place-items-center rounded-full text-foreground transition-colors hover:bg-muted"><ArrowLeft className="size-5" /></Link>
-      <div><p className="text-xs text-muted-foreground">社区讨论</p><h1 className="text-lg font-semibold">帖子</h1></div>
+      <div><p className="text-xs text-muted-foreground">社区讨论</p><h1 className="text-lg font-semibold">讨论详情</h1></div>
     </header>
-    <div className="-mx-4 sm:mx-0">
+    <div className="mx-auto max-w-3xl rounded-2xl border border-border bg-card [&>article]:rounded-t-2xl">
       <CommunityReviewPost review={review} company={{ id: company.id, name: company.name }} expanded />
       <ReviewDiscussionThread reviewId={review.id} companyId={company.id} />
     </div>

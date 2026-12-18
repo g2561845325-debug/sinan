@@ -1,7 +1,9 @@
+import { directorySource } from "@/lib/server/directory"
 import Link from "next/link"
-import { ArrowUpRight, BadgeCheck, ChevronRight, MapPin, PenLine, ShieldCheck } from "lucide-react"
+import { ArrowUpRight, BadgeCheck, ChevronRight, MapPin, MessagesSquare, PenLine, ShieldCheck } from "lucide-react"
 import { notFound } from "next/navigation"
 
+import { CompanyDiscussion } from "@/components/company/company-discussion"
 import { CompanyDecisionInsights } from "@/components/company/company-decision-insights"
 import { CompanyEvidenceRail } from "@/components/company/company-evidence-rail"
 import { CompanyLogo } from "@/components/company/company-logo"
@@ -51,7 +53,10 @@ export default async function CompanyPage({ params }: { params: Promise<{ id: st
   const reviewCount = company.reviewCount ?? 0
   const displayScore = companyDisplayScore(company.directionScore, reviewCount)
   const website = safeWebsite(company.website)
-  const factSource = getCompanyFactSource(company.id)
+  const school = company.industry.startsWith("教育 / ")
+  const source = directorySource(company.id)
+  const factSource = source?.[1] ?? getCompanyFactSource(company.id)
+  const code = company.aliases?.find(term => /^\d{6}$/.test(term))
 
   if (company.reviewStatus === "pending_review") {
     return (
@@ -65,6 +70,9 @@ export default async function CompanyPage({ params }: { params: Promise<{ id: st
       </section>
     )
   }
+
+  const discussion = <CompanyDiscussion companyId={company.id} name={company.shortName || company.name}
+    preview={process.env.NODE_ENV === "development" && process.env.NEXT_PUBLIC_APP_ENV !== "production" && !process.env.DATABASE_URL} />
 
   return (
     <section className="min-h-[calc(100vh-160px)] bg-background px-4 pb-12 pt-2 sm:px-8 sm:pt-4">
@@ -87,8 +95,10 @@ export default async function CompanyPage({ params }: { params: Promise<{ id: st
                 {company.size ? <span>{company.size}</span> : null}
                 {company.claimedStatus === "claimed" ? <span className="inline-flex items-center gap-1 text-primary-deep"><BadgeCheck className="size-3.5" />企业已认证</span> : null}
               </p>
+              {company.registeredName && company.registeredName !== company.name ? <p className="mt-2 text-sm text-foreground/85">{company.registeredName}</p> : null}
+              {code ? <p className="mt-1 text-xs text-muted-foreground">股票代码 {code}</p> : null}
               {company.description ? <p className="mt-2 max-w-2xl text-sm leading-6 text-foreground/80">{company.description}</p> : null}
-              {website ? <a href={website} target="_blank" rel="noopener noreferrer" className="mt-1 inline-flex min-h-9 items-center gap-1 text-sm font-medium text-primary-deep transition-colors hover:text-foreground hover:underline">公司官网 <ArrowUpRight className="size-4" aria-hidden="true" /></a> : null}
+              {website ? <a href={website} target="_blank" rel="noopener noreferrer" className="mt-1 inline-flex min-h-9 items-center gap-1 text-sm font-medium text-primary-deep transition-colors hover:text-foreground hover:underline">{school ? "学校官网" : "公司官网"} <ArrowUpRight className="size-4" aria-hidden="true" /></a> : null}
             </div>
           </div>
           <div className="flex flex-wrap items-center justify-between gap-4 border-t border-border pt-4 sm:justify-start lg:shrink-0 lg:justify-end lg:border-0 lg:pt-0">
@@ -96,6 +106,9 @@ export default async function CompanyPage({ params }: { params: Promise<{ id: st
               <CompanyRating score={displayScore} prominent />
               <Link href={`/company/${company.id}/reviews`} className={`${reviewCount > 0 ? "mt-1 block" : "inline-block"} text-sm text-muted-foreground hover:text-foreground hover:underline`}>{reviewCount.toLocaleString()} 条公开评价</Link>
             </div>
+            <a href="#discussion" className="inline-flex min-h-10 items-center gap-1.5 text-sm font-medium text-primary hover:underline">
+              <MessagesSquare className="size-4" aria-hidden />参与讨论
+            </a>
             <WebButton asChild variant="primary"><Link href={`/submit/review?companyId=${encodeURIComponent(company.id)}`}><PenLine className="size-4" aria-hidden="true" />写评价</Link></WebButton>
           </div>
         </div>
@@ -103,6 +116,7 @@ export default async function CompanyPage({ params }: { params: Promise<{ id: st
         <nav className="flex gap-7 overflow-x-auto border-t border-border" aria-label="公司信息导航">
           {[
             ["概览", `/company/${company.id}`],
+            ["讨论", "#discussion"],
             ["评价", `/company/${company.id}/reviews`],
             ["评分", `/company/${company.id}/ratings`],
             ["承诺", `/company/${company.id}/promises`],
@@ -117,8 +131,12 @@ export default async function CompanyPage({ params }: { params: Promise<{ id: st
       {reviewCount > 0 ? <div className="mt-7"><CompanyDecisionInsights company={company} /></div> : null}
 
       <div className="mt-6 grid gap-8 min-[1200px]:grid-cols-[minmax(0,1fr)_280px]">
-        <div className="min-w-0 border-t border-border pt-6">
-          <h2 className="mb-4 text-xl font-semibold">{reviewCount > 0 ? "评价概览" : "员工评价"}</h2>
+        <div className="min-w-0">
+          {!reviewCount && <div className="mb-7">{discussion}</div>}
+          <div className="mb-4 flex items-center justify-between gap-2">
+            <h2 className="text-xl font-semibold">{reviewCount > 0 ? "评价概览" : "员工评价"}</h2>
+            <Link href={`/community?companyId=${encodeURIComponent(company.id)}`} className="text-sm font-medium text-primary hover:underline">查看社区经历</Link>
+          </div>
           {mappedReviews.length === 0 ? (
             <div className="border-y border-border py-7">
               <h3 className="text-lg font-semibold">暂无评价</h3>
@@ -126,20 +144,21 @@ export default async function CompanyPage({ params }: { params: Promise<{ id: st
               <Link href={`/submit/review?companyId=${encodeURIComponent(company.id)}`} className="mt-4 inline-flex min-h-11 items-center gap-2 text-sm font-semibold text-primary-deep hover:underline">分享你的经历 <ArrowUpRight className="size-4" aria-hidden="true" /></Link>
             </div>
           ) : <div data-testid="company-review-feed" className="min-w-0"><CompanyReviewFeed companyId={company.id} reviews={mappedReviews} reviewCount={company.reviewCount ?? mappedReviews.length} previewLimit={1} /></div>}
+          {reviewCount > 0 && <div className="mt-7">{discussion}</div>}
           <div className="mt-6">
             {reviewCount > 0 ? <><DepartmentInsights insights={departmentInsights} /><PromiseRecords companyId={company.id} /><SentimentTrend companyId={company.id} companyName={company.name} /></> : null}
           </div>
         </div>
-        <div className={`${reviewCount > 0 ? "" : "order-first"} min-w-0 self-start min-[1200px]:order-last`}>
+        <div className="min-w-0 self-start">
           <CompanyEvidenceRail company={company} />
           <aside className="border-t border-border py-6" aria-label="公司公开资料">
             <h2 className="text-lg font-semibold">公司资料</h2>
             <dl className="mt-4 divide-y divide-border border-y border-border text-sm">
-              {[["行业", company.industry], ["城市", company.city], ["规模", company.size], ["企业名称", company.registeredName]].filter((item): item is string[] => Boolean(item[1])).map(([label, value]) => (
+              {[["资料分类", company.industry], ["所在地", company.city], ["英文名", company.englishName], ["规模", company.size], [school && !company.registeredName?.endsWith("公司") ? "学校名称" : "企业名称", company.registeredName]].filter((item): item is string[] => Boolean(item[1])).map(([label, value]) => (
                 <div key={label} className="flex justify-between gap-4 py-3"><dt className="shrink-0 text-muted-foreground">{label}</dt><dd className="text-right font-medium text-foreground">{value}</dd></div>
               ))}
             </dl>
-            {factSource ? <a href={factSource} target="_blank" rel="noopener noreferrer" className="mt-4 inline-flex min-h-11 items-center gap-1 text-sm font-medium text-primary-deep hover:underline">查看资料来源 <ArrowUpRight className="size-4" aria-hidden="true" /></a> : null}
+            {factSource && factSource !== website ? <a href={factSource} target="_blank" rel="noopener noreferrer" className="mt-4 inline-flex min-h-11 items-center gap-1 text-sm font-medium text-primary-deep hover:underline">{source?.[0] ?? "查看资料来源"} <ArrowUpRight className="size-4" aria-hidden="true" /></a> : null}
             <p className="mt-2 text-xs leading-5 text-muted-foreground">公开资料用于识别公司，不参与在场评分。</p>
           </aside>
         </div>

@@ -1,11 +1,12 @@
 import { NextRequest, NextResponse } from "next/server"
 import { and, eq, inArray, isNull, sql } from "drizzle-orm"
 import { companies } from "@/db/schema/companies"
+import { listedCompany } from "@/lib/server/directory/visibility"
 import { reviews } from "@/db/schema/reviews"
 import { toPublicCompanyView } from "@/lib/server/company-view"
 import { inferPublicCBTI } from "@/lib/server/company-cbti"
 import { getMockCompany, mockCompanyToPublicView } from "@/lib/server/public-company-data"
-import { getCuratedCompany } from "@/lib/curated-companies"
+import { directoryProfile } from "@/lib/server/directory"
 
 export async function GET(
   request: NextRequest,
@@ -23,7 +24,7 @@ export async function GET(
       }
 
       const mockCompany = getMockCompany(companyId)
-      const company = mockCompany ? mockCompanyToPublicView(mockCompany) : getCuratedCompany(companyId)
+      const company = mockCompany ? mockCompanyToPublicView(mockCompany) : directoryProfile(companyId)
       if (!company) return NextResponse.json({ error: "Company not found" }, { status: 404 })
       return NextResponse.json({ company })
     }
@@ -38,7 +39,7 @@ export async function GET(
         and(
           eq(companies.id, companyId),
           isNull(companies.deletedAt),
-          eq(companies.reviewStatus, "reviewable")
+          listedCompany, eq(companies.reviewStatus, "reviewable")
         )
       )
       .limit(1)

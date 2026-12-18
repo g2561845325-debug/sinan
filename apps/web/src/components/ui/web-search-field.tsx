@@ -9,7 +9,7 @@ export function WebSearchField({
   value,
   onChange,
   onSubmit,
-  placeholder = "搜索公司名称",
+  placeholder = "公司名、品牌或股票代码",
 }: {
   value: string
   onChange: (value: string) => void

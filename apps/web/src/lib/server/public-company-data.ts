@@ -1,10 +1,11 @@
 import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm"
 
 import { companies } from "@/db/schema/companies"
+import { listedCompany } from "@/lib/server/directory/visibility"
 import { reviews } from "@/db/schema/reviews"
 import type { Company, CompanyListItem, Review, ReviewListItem } from "@/lib/types"
 import { companies as mockCompanies } from "@/lib/mock-data"
-import { getCuratedCompany } from "@/lib/curated-companies"
+import { directoryProfile } from "@/lib/server/directory"
 import { toPublicCompanyView } from "@/lib/server/company-view"
 import { toPublicReviewView } from "@/lib/server/review-view"
 import { inferPublicCBTI } from "@/lib/server/company-cbti"
@@ -131,7 +132,7 @@ export async function getPublicCompanyDetail(
 ): Promise<CompanyListItem | null> {
   if (!process.env.DATABASE_URL && process.env.NEXT_PUBLIC_APP_ENV !== "production") {
     const company = getMockCompany(companyId)
-    return company ? mockCompanyToPublicView(company) : getCuratedCompany(companyId)
+    return company ? mockCompanyToPublicView(company) : directoryProfile(companyId)
   }
 
   const { db } = await import("@/db/client")
@@ -142,7 +143,7 @@ export async function getPublicCompanyDetail(
     .where(
       and(
         eq(companies.id, companyId),
-        eq(companies.reviewStatus, "reviewable"),
+        listedCompany, eq(companies.reviewStatus, "reviewable"),
         isNull(companies.deletedAt),
       ),
     )

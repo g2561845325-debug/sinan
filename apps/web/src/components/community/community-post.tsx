@@ -2,97 +2,154 @@
 
 import Link from "next/link"
 import { useState } from "react"
-import { BadgeCheck, Heart, MessageCircle, UserRound } from "lucide-react"
+import { BadgeCheck, Bookmark, Link2, MessageCircle, ThumbsUp } from "lucide-react"
 import { toast } from "sonner"
 
 import { toggleReviewUsefulData } from "@/lib/data/reviews"
 import type { CommunityInsight } from "@/lib/glassdoor-insights"
 import type { ReviewListItem } from "@/lib/types"
+import { toggleSaved, useSavedDiscussions } from "./saved-discussions"
 
 type CompanyContext = { id: string; name: string }
+type Shared = { expanded?: boolean; onTopic?: (topic: string) => void }
+type Reply = { authorLabel: string; content: string }
 
-function dateLabel(value: string) {
-  const date = new Date(value)
-  return Number.isNaN(date.getTime()) ? value : date.toLocaleDateString("zh-CN", { month: "numeric", day: "numeric" })
+const palettes = [
+  ["#d9f3e9", "#44b48b"], ["#ffefd6", "#f4ad57"], ["#eae6ff", "#a99be9"],
+  ["#ffdfda", "#f49181"], ["#dbedff", "#75b5ef"],
+]
+
+export function CommunityAvatar({ seed }: { seed: string }) {
+  const value = Array.from(seed).reduce((n, c) => n + c.charCodeAt(0), 0)
+  const [bg, color] = palettes[value % palettes.length]
+  return <svg viewBox="0 0 44 44" aria-hidden className="size-10 shrink-0 rounded-full">
+    <path fill={bg} d="M0 0h44v44H0z" />
+    <g transform={value % 2 ? "rotate(-9 22 22)" : "rotate(8 22 22)"}>
+      <path fill={color} d={value % 3 === 0
+        ? "M5 45V14Q5 5 15 15Q22 13 29 15Q39 5 39 14V45Z"
+        : value % 3 === 1 ? "M5 45V25C5 9 12 7 22 10C35 6 39 15 39 25V45Z"
+        : "M4 45Q2 12 22 12T40 45Z"} />
+      <g fill="none" stroke="#213b36" strokeWidth="2.4" strokeLinecap="round">
+        <path d="M16 23v2m12-2v2M19 29q3 3 6 0" />
+        {value % 3 === 2 && <path d="M22 12q-1-5-5-5m5 5q1-6 5-6" />}
+      </g>
+      <path stroke="white" opacity=".58" strokeWidth="2.6" strokeLinecap="round" d="M11 28h2m18 0h2" />
+    </g>
+  </svg>
 }
 
-function verifiedEmployment(review: ReviewListItem, companyName: string) {
-  if (!review.publicAuthor?.verifiedForCompany) return null
-  if (["current_employee", "在职员工"].includes(review.employmentStatus ?? "")) return `${companyName}员工`
-  return null
+async function copyLink(href: string) {
+  try {
+    await navigator.clipboard.writeText(new URL(href, location.origin).href)
+    toast.success("已复制讨论链接")
+  } catch {
+    toast.error("复制失败，请打开讨论后复制地址栏链接")
+  }
 }
 
-function PostAvatar({ label }: { label: string }) {
-  return <span className="grid size-10 shrink-0 place-items-center rounded-full bg-muted text-sm font-semibold text-foreground" aria-hidden="true">
-    {label && label !== "匿名员工" ? label.slice(0, 1) : <UserRound className="size-5 text-muted-foreground" />}
-  </span>
+type PostProps = Shared & {
+  id: string; href: string; anchor: string; company: CompanyContext; verified: boolean
+  author: string; role?: string | null; date: string; title?: string; content: string
+  tags: string[]; kind: string; replies: number; preview?: Reply; count: number
+  liked: boolean; voting?: boolean; vote: () => void
 }
 
-export function CommunityReviewPost({ review, company, expanded = false }: { review: ReviewListItem; company: CompanyContext; expanded?: boolean }) {
+const action = "inline-flex min-h-10 items-center justify-center gap-1.5 rounded-lg px-2 text-[13px] font-medium transition-colors hover:bg-muted hover:text-primary aria-pressed:text-primary disabled:opacity-50"
+
+function Post({ id, href, anchor, company, verified, author, role, date, title, content, tags, kind,
+  replies, preview, count, liked, voting, vote, expanded, onTopic }: PostProps) {
+  const saved = useSavedDiscussions().includes(id)
+  const demo = anchor === "#replies"
+  const dateLabel = new Date(date).toLocaleDateString("zh-CN", { month: "numeric", day: "numeric" })
+  const body = <>
+    {title && <h2 className="mb-1.5 text-[17px] leading-7 font-semibold">{title}</h2>}
+    <p className={"whitespace-pre-wrap text-[15px] leading-[1.8] text-foreground/95 " + (expanded ? "" : "line-clamp-5")}>{content}</p>
+  </>
+
+  return <article id={"discussion-" + id} className={"scroll-mt-24 bg-card px-4 pt-[18px] pb-1.5 [overflow-wrap:anywhere] sm:px-6 sm:pt-5 sm:pb-2 " +
+    (expanded ? "border-b border-border" : "rounded-2xl border border-border shadow-[0_2px_5px_#182f2503]")}>
+    <header className="flex items-center gap-2.5">
+      <CommunityAvatar seed={id} />
+      <div className="min-w-0 flex-1">
+        <div className="flex items-center gap-1.5">
+          <strong className="truncate text-sm font-semibold">{author}</strong>
+          {verified && <BadgeCheck className="size-4 shrink-0 text-primary" aria-label={demo ? "演示认证" : "在职身份已核验"} />}
+          <span className={"shrink-0 rounded-md px-1.5 py-0.5 text-[11px] font-medium " +
+            (kind === "追问" ? "bg-[#eef3ff] text-[#4163a4]" : "bg-[#eaf6f0] text-[#197354]")}>{kind}</span>
+        </div>
+        <div className="mt-0.5 flex items-center gap-1.5 text-xs text-muted-foreground">
+          <Link href={demo ? "/community?companyId=" + company.id : "/company/" + company.id} className="truncate hover:text-primary hover:underline">
+            {company.name}{verified && "员工"}{role && " · " + role}
+          </Link>
+          <time className="shrink-0" dateTime={date}>· {dateLabel}</time>
+        </div>
+      </div>
+      <button className={action + " -mr-2 size-10 text-muted-foreground"} onClick={() => toggleSaved(id)}
+        aria-label={saved ? "取消收藏" : "收藏到此浏览器"} aria-pressed={saved} title={saved ? "取消收藏" : "收藏到此浏览器"}>
+        <Bookmark className="size-[18px]" fill={saved ? "currentColor" : "none"} />
+      </button>
+    </header>
+    <div className="mt-3">
+      {expanded ? body : <Link href={href} className="block rounded-md">{body}</Link>}
+    </div>
+    {tags.length > 0 && <div className="mt-1.5 flex flex-wrap gap-x-4 text-[13px] font-medium text-primary">
+      {Array.from(new Set(tags)).map(tag => onTopic
+        ? <button key={tag} className="min-h-8 text-left hover:underline" onClick={() => onTopic(tag)}># {tag}</button>
+        : <Link key={tag} className="py-1.5 hover:underline" href={"/community?topic=" + encodeURIComponent(tag)}># {tag}</Link>)}
+    </div>}
+    {preview && !expanded && <Link href={href + anchor} className="mt-2 block rounded-xl bg-[#f5f7f6] px-3.5 py-2.5 text-[13px] leading-[1.7] text-foreground/75 transition-colors hover:bg-[#edf3ef]">
+      <span className="line-clamp-2"><strong className="mr-2 font-semibold text-foreground">{preview.authorLabel}</strong>{preview.content}</span>
+    </Link>}
+    <footer className="mt-3 flex items-center gap-3 border-t border-border/75 pt-1.5 text-muted-foreground sm:gap-5">
+      <button disabled={voting} onClick={vote} aria-pressed={liked} className={action + " -ml-2"} title={demo ? "演示互动，仅当前页面可见" : "这条经历有用"}>
+        <ThumbsUp className="size-4" fill={liked ? "currentColor" : "none"} />有用 {count || ""}
+      </button>
+      <Link href={href + anchor} className={action}><MessageCircle className="size-[17px]" />{replies ? "回复 " + replies : "写回复"}</Link>
+      <button className={action + " -mr-2 ml-auto"} aria-label="复制讨论链接" title="复制讨论链接" onClick={() => void copyLink(href)}>
+        <Link2 className="size-[17px]" /><span className="hidden sm:inline">复制链接</span>
+      </button>
+    </footer>
+  </article>
+}
+
+export function CommunityReviewPost({ review, company, ...shared }: Shared & { review: ReviewListItem; company: CompanyContext }) {
   const [liked, setLiked] = useState(Boolean(review.isUsefulByCurrentUser))
   const [likeCount, setLikeCount] = useState(review.usefulCount)
   const [voting, setVoting] = useState(false)
-  const label = review.authorLabel || review.publicAuthor?.label || "匿名员工"
-  const credential = verifiedEmployment(review, company.name)
-  const href = `/community/reviews/${company.id}/${review.id}`
 
   async function vote() {
     if (voting) return
     setVoting(true)
-    const result = await toggleReviewUsefulData(review.id, !liked)
-    setVoting(false)
-    if (!result.ok) {
-      toast.error(result.authenticationRequired ? "登录后可以点赞" : result.error)
-      return
+    try {
+      const result = await toggleReviewUsefulData(review.id, !liked)
+      if (!result.ok) {
+        toast.error(result.authenticationRequired ? "登录后可以标记有用" : result.error)
+        return
+      }
+      setLiked(result.isUsefulByCurrentUser)
+      setLikeCount(result.usefulCount)
+    } catch {
+      toast.error("操作失败，请稍后再试")
+    } finally {
+      setVoting(false)
     }
-    setLiked(result.isUsefulByCurrentUser)
-    setLikeCount(result.usefulCount)
   }
 
-  return <article className="border-b border-border px-4 py-4 transition-colors duration-200 hover:bg-muted/40 sm:px-6">
-    <div className="flex items-start gap-3">
-      <PostAvatar label={label} />
-      <div className="min-w-0 flex-1">
-        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm">
-          <strong className="min-w-0 truncate font-semibold text-foreground">{label}</strong>
-          {credential ? <span title="在职公司身份已核验" className="inline-flex items-center gap-1 text-xs font-medium text-[#1d9bf0]"><BadgeCheck className="size-4" aria-hidden="true" />{credential}</span> : null}
-          <time className="text-xs text-muted-foreground" dateTime={review.createdAt}>· {dateLabel(review.createdAt)}</time>
-        </div>
-        <Link href={`/company/${company.id}`} className="mt-0.5 inline-block text-xs text-muted-foreground hover:text-primary hover:underline">{company.name}{review.jobTitle ? ` · ${review.jobTitle}` : ""}</Link>
-        <Link href={href} className="mt-2 block rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
-          <h2 className="text-base font-semibold leading-6 text-foreground">{review.title}</h2>
-          <p className={`mt-1 whitespace-pre-wrap break-words text-[15px] leading-6 text-foreground/90 ${expanded ? "" : "line-clamp-5"}`}>{review.content ?? review.summary ?? ""}</p>
-        </Link>
-        <div className="mt-3 flex max-w-xs items-center justify-between gap-4 text-sm text-muted-foreground">
-          <Link href={`${href}#followups`} className="inline-flex min-h-10 items-center gap-1.5 transition-colors hover:text-primary" aria-label={`查看 ${review.discussionCount} 条讨论`}><MessageCircle className="size-4" />{review.discussionCount}</Link>
-          <button type="button" aria-pressed={liked} disabled={voting} onClick={() => void vote()} className="inline-flex min-h-10 items-center gap-1.5 transition-colors hover:text-primary aria-pressed:text-primary disabled:opacity-50" aria-label={`点赞，当前 ${likeCount} 次`}><Heart className="size-4" fill={liked ? "currentColor" : "none"} />{likeCount}</button>
-          {!expanded ? <Link href={href} className="inline-flex min-h-10 items-center text-xs font-medium hover:text-primary">查看全文</Link> : null}
-        </div>
-      </div>
-    </div>
-  </article>
+  return <Post {...shared} id={review.id} href={"/community/reviews/" + company.id + "/" + review.id}
+    anchor="#followups" company={company} author={review.authorLabel || review.publicAuthor?.label || "匿名员工"}
+    verified={Boolean(review.publicAuthor?.verifiedForCompany && ["current_employee", "在职员工"].includes(review.employmentStatus ?? ""))}
+    role={review.jobTitle} date={review.createdAt} kind="经历" title={review.title} content={review.content ?? review.summary ?? ""}
+    tags={review.tags ?? []} replies={review.discussionCount} count={likeCount} liked={liked} voting={voting} vote={vote} />
 }
 
-export function CommunityDemoPost({ item, expanded = false, replyCount }: { item: CommunityInsight; expanded?: boolean; replyCount?: number }) {
-  const href = `/community/demo/${item.discussionId}`
-
-  return <article id={`discussion-${item.discussionId}`} className="scroll-mt-24 border-b border-border px-4 py-4 transition-colors duration-200 hover:bg-muted/40 sm:px-6">
-    <div className="flex items-start gap-3">
-      <PostAvatar label={item.authorLabel} />
-      <div className="min-w-0 flex-1">
-        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm">
-          <strong className="min-w-0 truncate font-semibold text-foreground">{item.authorLabel}</strong>
-          {item.authorRole === "current_employee" && item.verifiedForCompany ? <span title="演示认证样式，非真实身份核验" className="inline-flex items-center gap-1 text-xs font-medium text-[#1d9bf0]"><BadgeCheck className="size-4" aria-hidden="true" />{item.companyName}员工</span> : null}
-          <time className="text-xs text-muted-foreground" dateTime={item.createdAt}>· {dateLabel(item.createdAt)}</time>
-        </div>
-        {expanded ? <p className="mt-2 whitespace-pre-wrap break-words text-[15px] leading-6 text-foreground/90">{item.content}</p> : <Link href={href} className="mt-2 block rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"><p className="line-clamp-5 whitespace-pre-wrap break-words text-[15px] leading-6 text-foreground/90">{item.content}</p></Link>}
-        {item.tags.length ? <p className="mt-2 text-xs text-primary">{item.tags.slice(0, 3).map((tag) => `#${tag}`).join("  ")}</p> : null}
-        <div className="mt-3 flex max-w-xs items-center justify-between gap-4 text-sm text-muted-foreground">
-          <Link href={`${href}#replies`} className="inline-flex min-h-10 items-center gap-1.5 transition-colors hover:text-primary" aria-label={`查看 ${replyCount ?? item.replyCount} 条评论`}><MessageCircle className="size-4" />{replyCount ?? item.replyCount}</Link>
-          <span className="inline-flex min-h-10 items-center gap-1.5" aria-label={`演示有用数 ${item.usefulCount}`}><Heart className="size-4" />{item.usefulCount}</span>
-          {!expanded ? <Link href={href} className="inline-flex min-h-10 items-center text-xs font-medium hover:text-primary">查看讨论</Link> : null}
-        </div>
-      </div>
-    </div>
-  </article>
+export function CommunityDemoPost({ item, replyCount, preview, ...shared }: Shared & {
+  item: CommunityInsight; replyCount?: number; preview?: Reply
+}) {
+  const [liked, setLiked] = useState(false)
+  return <Post {...shared} id={item.discussionId} href={"/community/demo/" + item.discussionId} anchor="#replies"
+    company={{ id: item.companyId, name: item.companyName }} author={item.authorLabel} date={item.createdAt}
+    verified={item.authorRole === "current_employee" && item.verifiedForCompany}
+    kind={item.type === "question" ? "追问" : "补充"} content={item.content} tags={item.tags}
+    replies={replyCount ?? item.replyCount} preview={preview} count={item.usefulCount + Number(liked)} liked={liked}
+    vote={() => setLiked(!liked)} />
 }

@@ -1,7 +1,7 @@
 "use client"
 
 import Link from "next/link"
-import { Bell, Leaf, Menu, Search } from "lucide-react"
+import { Leaf, Menu, Search } from "lucide-react"
 import type { ReactNode } from "react"
 
 import {
@@ -10,7 +10,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
-import { WebButton, webButtonVariants } from "@/components/ui/web-button"
+import { webButtonVariants } from "@/components/ui/web-button"
 import { cn } from "@/lib/utils"
 
 export type WebNavLink = { href: string; label: string; active?: boolean }
@@ -50,10 +50,6 @@ export function WebNav({
         </nav>
 
         <div className="web-nav-actions">
-          <WebButton variant="quiet" size="icon" className="relative" aria-label="通知">
-            <Bell className="size-[1.15rem]" aria-hidden="true" />
-            <span className="absolute right-2.5 top-2 size-1.5 rounded-full bg-primary" aria-hidden="true" />
-          </WebButton>
           {rightSlot}
           <DropdownMenu>
             <DropdownMenuTrigger
@@ -70,17 +66,15 @@ export function WebNav({
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" className="min-w-40">
               {links.map((link) => (
-                <DropdownMenuItem key={link.href}>
-                  <Link
-                    href={link.href}
-                    aria-current={link.active ? "page" : undefined}
-                    className={cn(
-                      "flex min-h-11 w-full items-center rounded-lg px-3 py-2 text-sm",
-                      link.active ? "font-semibold text-primary-deep" : "text-foreground",
-                    )}
-                  >
-                    {link.label}
-                  </Link>
+                <DropdownMenuItem
+                  key={link.href}
+                  render={<Link href={link.href} aria-current={link.active ? "page" : undefined} />}
+                  className={cn(
+                    "min-h-11 px-3 py-2",
+                    link.active ? "font-semibold text-primary-deep" : "text-foreground",
+                  )}
+                >
+                  {link.label}
                 </DropdownMenuItem>
               ))}
             </DropdownMenuContent>

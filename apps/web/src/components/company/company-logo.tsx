@@ -51,6 +51,25 @@ function resolveLogo(website?: string | null, logoUrl?: string | null) {
   }
 }
 
+// These official horizontal wordmarks start with a square emblem.
+const horizontal = new Set(["crec", "cr1", "cscec"].map(id => "/company-logos/directory-" + id + ".png"))
+function imageStyle(source: string) {
+  const base = "size-full min-h-0 min-w-0 "
+  // The two Shanghai programmes share a white dual wordmark.
+  if (source === "/company-logos/directory-cats.png") return base + "bg-[#172f50] object-contain p-1"
+  if (source === "/company-logos/directory-sifc.jpg") return base + "object-cover object-[8%_center] scale-[1.22] [clip-path:inset(0_17%_0_0)]"
+  return base + (horizontal.has(source) ? "object-cover object-left p-1.5" : "object-contain p-1.5")
+}
+
+const tones = ["bg-emerald-50 text-emerald-800", "bg-sky-50 text-sky-800", "bg-indigo-50 text-indigo-800", "bg-amber-50 text-amber-900"]
+
+function initials(name: string) {
+  const core = name.replace(/^(北京|上海|广州|深圳|杭州|成都|南京|武汉|苏州|天津|香港|中国)市?/, "")
+  const letters = Array.from(core.length >= 2 ? core : name).slice(0, 2).join("").toUpperCase()
+  const tone = tones[Array.from(name).reduce((sum, c) => sum + c.charCodeAt(0), 0) % tones.length]
+  return <span className={"grid size-full place-items-center text-[0.85em] " + tone}>{letters}</span>
+}
+
 export function CompanyLogo({
   name,
   website,
@@ -70,8 +89,8 @@ export function CompanyLogo({
       {source && failedSource !== source ? (
         // Local brand assets also include .ico files; img handles both formats consistently.
         // eslint-disable-next-line @next/next/no-img-element
-        <img src={source} alt="" className="size-full object-contain p-1.5" onError={() => setFailedSource(source)} />
-      ) : name.slice(0, 1)}
+        <img src={source} alt="" className={imageStyle(source)} onError={() => setFailedSource(source)} />
+      ) : initials(name)}
     </span>
   )
 }

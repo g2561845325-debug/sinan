@@ -28,7 +28,13 @@ export function VerificationForm({
   initialCompanyName: string
 }) {
   const { user, loading } = useAuth()
-  const { data: companyOptions = [] } = useCompanySearch()
+  const [keyword, setKeyword] = useState("")
+  const [term, setTerm] = useState("")
+  React.useEffect(() => {
+    const timer = setTimeout(() => setTerm(keyword.trim()), 240)
+    return () => clearTimeout(timer)
+  }, [keyword])
+  const { data: companyOptions = [], isFetching } = useCompanySearch({ q: term })
   const [companyId, setCompanyId] = useState(initialCompanyId)
   const [companyName, setCompanyName] = useState(initialCompanyName)
   const [applicantName, setApplicantName] = useState("")
@@ -268,14 +274,16 @@ export function VerificationForm({
               <label htmlFor="verification-company" className="mb-1.5 block text-sm font-medium text-foreground">
                 选择公司
               </label>
+              <Input aria-label="搜索待认证公司" placeholder="输入公司名称、品牌或股票代码" className="mb-2" value={keyword} onChange={e => { setKeyword(e.target.value); chooseCompany("") }} />
               <select
+                disabled={isFetching || term !== keyword.trim()}
                 id="verification-company"
                 value={companyId}
                 onChange={(event) => chooseCompany(event.target.value)}
                 className="h-11 w-full rounded-lg border border-input bg-card px-3 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
                 required
               >
-                <option value="">请选择公司</option>
+                <option value="">{isFetching ? "正在查询…" : companyOptions.length ? "请选择公司" : "未找到公司，请更换关键词"}</option>
                 {companyId && !companyOptions.some((company) => company.id === companyId) ? (
                   <option value={companyId}>{companyName}</option>
                 ) : null}

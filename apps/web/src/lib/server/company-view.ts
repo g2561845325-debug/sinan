@@ -1,3 +1,4 @@
+import { directoryProfile } from "@/lib/server/directory"
 import type { InferSelectModel } from "drizzle-orm"
 import type { companies } from "@/db/schema/companies"
 
@@ -43,6 +44,10 @@ export type PublicCompanyView = {
 export function toPublicCompanyView(
   row: InferSelectModel<typeof companies>
 ): PublicCompanyView {
+  // Older imports may carry unsourced size estimates. Use the same public
+  // headcount as directory search for unclaimed, centrally maintained profiles.
+  const snapshot = row.claimedStatus === "unclaimed" && ["import", "platform_seed"].includes(row.source)
+    ? directoryProfile(row.id) : null
   return {
     id: row.id,
     name: row.name,
@@ -52,7 +57,7 @@ export function toPublicCompanyView(
     aliases: row.aliases,
     city: row.city,
     industry: row.industry,
-    size: row.size,
+    size: snapshot ? snapshot.size ?? null : row.size,
     financingStage: row.financingStage,
     website: row.website,
     logoUrl: row.logoUrl,
