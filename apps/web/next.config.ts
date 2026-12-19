@@ -1,6 +1,7 @@
 import path from "node:path"
 import { fileURLToPath } from "node:url"
 import type { NextConfig } from "next"
+import { PHASE_DEVELOPMENT_SERVER } from "next/constants.js"
 
 const appDirectory = path.dirname(fileURLToPath(import.meta.url))
 const isVercelBuild = process.env.VERCEL === "1"
@@ -33,4 +34,10 @@ const nextConfig: NextConfig = {
     : {}),
 }
 
-export default nextConfig
+export default async function config(phase: string): Promise<NextConfig> {
+  if (phase === PHASE_DEVELOPMENT_SERVER && process.env.PREVIEW_PG_CTL && process.env.PREVIEW_PG_DATA) {
+    const { ensurePreviewPostgres } = await import("./scripts/preview-postgres.mjs")
+    await ensurePreviewPostgres()
+  }
+  return nextConfig
+}

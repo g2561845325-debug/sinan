@@ -26,6 +26,10 @@ npm run dev
 
 从 `/rate` 进入独立打分，`/community` 浏览全站信息流。任一可评价的公司都有 `/company/<uuid>/ratings` 和 `/company/<uuid>/community`。完整的文字评价保留在 `/submit/review`。
 
+### 本地预览随开发服务恢复
+
+使用本机 PostgreSQL 且环境休眠后数据库进程会退出时，可在未提交的 `.env.development.local` 同时设置 `PREVIEW_PG_CTL` 和 `PREVIEW_PG_DATA`。前者是可信的 `pg_ctl` 可执行文件绝对路径，后者是已初始化的独立数据目录绝对路径。仅在开发环境、`DATABASE_ADAPTER=pg` 且连接串明确指定 `127.0.0.1` 和非特权端口时生效。开发服务启动时先检查端口，必要时启动数据库并等待就绪。不会创建或重置数据库。使用托管数据库时保留空值。
+
 ## 验证
 
 ```bash
