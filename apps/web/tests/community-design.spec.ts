@@ -244,6 +244,7 @@ test("water feedback is transient, keyboard friendly and respects reduced motion
 })
 
 test("planet browsing and inline conversation preserve the mixed feed", async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem("sinan:theme", "light"))
   await fixture(page)
   await page.goto("/")
   const planet = page.getByRole("region", { name: "星球探索" })
