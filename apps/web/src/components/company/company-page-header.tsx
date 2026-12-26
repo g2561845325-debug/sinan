@@ -1,4 +1,5 @@
 import Link from "next/link"
+import type { ReactNode } from "react"
 import { ArrowUpRight, Star, ChevronRight, MapPin, MessagesSquare, PenLine } from "lucide-react"
 import { CompanyLogo } from "./company-logo"
 import { CompanyRating, companyDisplayScore } from "./star-rating"
@@ -9,12 +10,20 @@ import type { CompanyListItem } from "@/lib/types"
 import { dialogueEnabled } from "@/lib/dialogue-feature"
 import { companyRatingSampleCount } from "@/lib/company-rating-samples"
 
+function CompanyIdentity({ href, label, compact, children }: { href?: string; label: string; compact: boolean; children: ReactNode }) {
+  const layout = `flex min-w-0 items-center gap-3 sm:gap-4 ${compact ? "py-3" : "pt-4 sm:pt-5"}`
+  return href
+    ? <Link href={href} aria-label={label} className={`group min-h-11 rounded-lg focus-visible:outline-ring ${layout}`}>{children}</Link>
+    : <div className={layout}>{children}</div>
+}
+
 export function CompanyPageHeader({ company, active }: { company: CompanyListItem; active: "概览" | "评价" | "评分" | "承诺" | "论坛" }) {
   const count = company.reviewCount ?? 0
   const base = `/company/${encodeURIComponent(company.id)}`
   const website = publicCompanyWebsite(company.website)
   const overview = active === "概览"
   const compact = active === "评分" || active === "论坛"
+  const subpageName = "min-w-0 text-lg font-bold leading-snug [word-break:normal] sm:text-xl"
   const score = company.employeeStars ?? companyDisplayScore(company.directionScore, companyRatingSampleCount(company))
   const samples = company.employeeStars != null ? company.ratingCount : companyRatingSampleCount(company)
   const reviewUrl = `/submit/review?companyId=${encodeURIComponent(company.id)}`
@@ -27,14 +36,16 @@ export function CompanyPageHeader({ company, active }: { company: CompanyListIte
       {overview ? <span className="truncate">{company.name}</span> : <Link href={base} className="min-h-11 min-w-0 truncate leading-[44px] hover:underline">{company.name}</Link>}
     </nav>
     <header data-testid="company-page-header" className="rounded-xl border border-border bg-card px-4 sm:px-6">
-      <div className={`flex min-w-0 items-center gap-3 sm:gap-4 ${compact ? "py-3" : "pt-4 sm:pt-5"}`}>
+      <CompanyIdentity href={compact ? base : undefined} label={company.name} compact={compact}>
         <CompanyLogo company={company} className={compact ? "size-11 sm:size-12" : "size-12 sm:size-14"} />
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
             {overview ? (
               <h1 className="min-w-0 text-xl font-bold leading-snug tracking-tight [word-break:normal] sm:text-2xl">{company.name}</h1>
             ) : <>
-              <Link href={base} className="min-w-0 text-lg font-bold leading-snug [word-break:normal] hover:underline sm:text-xl">{company.name}</Link>
+              {compact
+                ? <span className={`${subpageName} group-hover:underline`}>{company.name}</span>
+                : <Link href={base} className={`${subpageName} hover:underline`}>{company.name}</Link>}
               <h1 className="text-sm font-medium text-muted-foreground">公司{active === "承诺" ? "承诺记录" : active}</h1>
             </>}
           </div>
@@ -53,7 +64,7 @@ export function CompanyPageHeader({ company, active }: { company: CompanyListIte
             官网<ArrowUpRight className="size-4" aria-hidden />
           </a>}
         </div>}
-      </div>
+      </CompanyIdentity>
       {overview && company.description && <p className="mt-3 max-w-prose text-sm leading-6 text-foreground/80 [word-break:normal]">{company.description}</p>}
       {!compact && <div className="flex flex-wrap items-center justify-between gap-x-5 gap-y-3 py-4">
         <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1">

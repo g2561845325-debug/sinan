@@ -18,14 +18,17 @@ export function CompanyDirectory({ leaderboard }: { leaderboard?: CompanyLeaderb
 
 function DirectoryResults({ leaderboard }: { leaderboard?: CompanyLeaderboardData }) {
   const params = useUrlSearchParams()
-  const query = params.get("q") ?? ""
+  const committed = params.get("q") ?? ""
+  const [composition, setComposition] = useState<string | null>(null)
+  const query = composition ?? committed
   const searchBox = useRef<HTMLInputElement>(null)
   const [categoriesOpen, setCategoriesOpen] = useState(false)
-  const [term, setTerm] = useState(query.trim())
+  const [term, setTerm] = useState(committed.trim())
   useEffect(() => {
-    const timer = setTimeout(() => setTerm(query.trim()), 220)
+    const timer = setTimeout(() => setTerm(committed.trim()), 220)
     return () => clearTimeout(timer)
-  }, [query])
+  }, [committed])
+  const searching = composition !== null || term !== committed.trim()
   const city = params.get("city") || "全部"
   const sort = directorySort(params.get("sort"))
   const requestedPage = Number(params.get("page"))
@@ -40,14 +43,20 @@ function DirectoryResults({ leaderboard }: { leaderboard?: CompanyLeaderboardDat
     if (key === "page") requestAnimationFrame(() => document.getElementById("company-results")?.scrollIntoView({ block: "start" }))
   }
   function clearSearch() {
+    setComposition(null)
+    setTerm("")
     update("q", "")
     searchBox.current?.focus()
   }
   function resetFilters() {
+    setComposition(null)
+    setTerm("")
+    setCategoriesOpen(false)
     replaceUrlSearchParams(new URLSearchParams())
     searchBox.current?.focus()
   }
   const result = useQuery({
+    enabled: !searching,
     queryKey: ["companies", "directory-page", term, city, sort, ratedOnly, page],
     queryFn: async ({ signal }): Promise<DirectoryPage> => {
       const search = new URLSearchParams({ page: String(page), sort })
@@ -62,9 +71,13 @@ function DirectoryResults({ leaderboard }: { leaderboard?: CompanyLeaderboardDat
       return data
     }, staleTime: 60_000, placeholderData: keepPreviousData, retry: false,
   })
-  const data = result.isPlaceholderData || term !== query.trim() ? undefined : result.data
+  const data = result.isPlaceholderData || searching ? undefined : result.data
   const cities = ["全部", ...new Set([...(result.data?.cities ?? []), ...(city === "全部" ? [] : [city])])]
-  const filtered = Boolean(query.trim() || city !== "全部" || ratedOnly || sort !== "reviews")
+  const restrictions = [
+    ...(city !== "全部" ? [{ key: "city", label: city, remove: "取消地区筛选" }] : []),
+    ...(ratedOnly ? [{ key: "rated", label: "有评价或评分", remove: "取消评价和评分限制" }] : []),
+  ]
+  const filtered = Boolean(query.trim() || restrictions.length || sort !== "reviews")
 
   const addUrl = "/submit/review?mode=add-company&name=" + encodeURIComponent(query.trim())
   const leaders = useQuery<CompanyLeaderboardData>({
@@ -84,16 +97,25 @@ function DirectoryResults({ leaderboard }: { leaderboard?: CompanyLeaderboardDat
           <Search className="size-[18px] shrink-0 text-muted-foreground" aria-hidden />
           <input
             ref={searchBox} value={query} aria-label="搜索公司" enterKeyHint="search" maxLength={160}
-            placeholder="公司名、品牌或股票代码"
+            placeholder="公司、品牌或股票代码"
             className="h-11 min-w-0 flex-1 bg-transparent text-base text-foreground outline-none placeholder:text-sm placeholder:text-muted-foreground"
-            onChange={event => { setCategoriesOpen(false); update("q", event.target.value) }}
+            onCompositionStart={event => setComposition(event.currentTarget.value)}
+            onCompositionEnd={event => {
+              setComposition(null)
+              update("q", event.currentTarget.value)
+            }}
+            onChange={event => {
+              setCategoriesOpen(false)
+              if (composition !== null) setComposition(event.currentTarget.value)
+              else update("q", event.currentTarget.value)
+            }}
             onKeyDown={event => {
-              if (event.nativeEvent.isComposing) return
+              if (composition !== null || event.nativeEvent.isComposing || event.keyCode === 229) return
               if (event.key === "Escape") { setCategoriesOpen(false); clearSearch() }
               if (event.key === "Enter") { setTerm(query.trim()); event.currentTarget.blur() }
             }} />
           {query ? (
-            <button type="button" aria-label="清空搜索" className="grid size-11 place-items-center rounded-lg text-muted-foreground hover:text-foreground" onClick={clearSearch}>
+            <button type="button" aria-label="清空搜索" className="grid size-11 shrink-0 place-items-center rounded-lg text-muted-foreground hover:text-foreground" onClick={clearSearch}>
               <X className="size-[18px]" aria-hidden />
             </button>
           ) : (
@@ -104,7 +126,7 @@ function DirectoryResults({ leaderboard }: { leaderboard?: CompanyLeaderboardDat
             </button>
           )}
         </div>
-        <div className="grid min-w-0 grid-cols-[minmax(0,1fr)_minmax(0,1.05fr)_auto] items-center gap-2 sm:gap-5">
+        <div className="grid min-w-0 grid-cols-[minmax(0,1fr)_minmax(5.5rem,1.1fr)_auto] items-center gap-2 sm:gap-5">
           <div className="relative">
             <select aria-label="城市" value={city} onChange={e => update("city", e.target.value === "全部" ? "" : e.target.value)} className={control}>
               {cities.map(item => <option key={item} value={item}>{item === "全部" ? "全部地区" : item}</option>)}
@@ -145,7 +167,15 @@ function DirectoryResults({ leaderboard }: { leaderboard?: CompanyLeaderboardDat
           ? <button type="button" className="min-h-11 text-sm font-medium text-muted-foreground hover:underline" onClick={resetFilters}>清除筛选</button>
           : <Link href={addUrl} className="inline-flex min-h-11 items-center gap-1 text-sm font-medium text-muted-foreground hover:underline"><Plus className="size-4" aria-hidden />添加公司</Link>}
       </div>
-      {result.isError ? <div role="status" className="rounded-xl bg-muted px-4 py-6 text-center text-sm">公司数据暂时不可用，请稍后再试。<button className="min-h-11 px-3 font-semibold underline" onClick={() => void result.refetch()}>重试</button></div>
+      {!!restrictions.length && <div role="group" aria-label="已选筛选条件" className="mb-2 flex flex-wrap gap-x-2">
+        {restrictions.map(item => <button key={item.key} type="button" aria-label={item.remove + " " + item.label}
+          className="group flex min-h-11 min-w-0 items-center rounded-full" onClick={() => update(item.key, "")}>
+          <span className="inline-flex min-w-0 items-center gap-1.5 rounded-full bg-muted px-3 py-1.5 text-sm font-medium group-hover:bg-foreground group-hover:text-background">
+            <span className="truncate">{item.label}</span><X className="size-3.5 shrink-0" aria-hidden />
+          </span>
+        </button>)}
+      </div>}
+      {result.isError && !searching ? <div role="status" className="rounded-xl bg-muted px-4 py-6 text-center text-sm">公司数据暂时不可用，请稍后再试。<button className="min-h-11 px-3 font-semibold underline" onClick={() => void result.refetch()}>重试</button></div>
       : !data ? <CompanyListSkeleton variant="directory" resultsOnly /> : data.companies.length ? (
         <div data-testid="company-directory-grid" className="grid gap-3 sm:gap-4 lg:grid-cols-2">
           {data.companies.map(company => <DirectoryCard key={company.id} company={company} query={term} showRecommendation={sort === "recommendation"} />)}
@@ -156,7 +186,9 @@ function DirectoryResults({ leaderboard }: { leaderboard?: CompanyLeaderboardDat
           <p className="mt-3 font-semibold text-foreground">{page > 1 ? "本页没有公司" : filtered ? "没有匹配的公司" : "还没有收录的公司"}</p>
           {page > 1
             ? <button className="mt-2 min-h-11 px-3 text-sm font-medium underline" onClick={() => update("page", "")}>返回第一页</button>
-            : filtered && <p className="mx-auto mt-2 max-w-sm text-sm leading-6 text-muted-foreground">试试公司简称或股票代码，也可以清除筛选。</p>}
+            : filtered && <p className="mx-auto mt-2 max-w-sm text-sm leading-6 text-muted-foreground">{restrictions.length
+              ? "点上方已选条件旁的 × 取消限制，保留搜索词。"
+              : "试试公司简称或股票代码，也可以清除筛选。"}</p>}
         </div>
       )}
       {filtered && data && page === 1 && <div className="mt-4 flex flex-wrap items-center justify-center gap-x-2 text-sm text-muted-foreground">

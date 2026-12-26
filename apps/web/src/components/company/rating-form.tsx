@@ -1,5 +1,6 @@
 "use client"
 
+import { formHeaders } from "@/lib/form-owner"
 import { useEffect, useRef, useState } from "react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
@@ -24,19 +25,31 @@ const hints = { pay_worth: "付出与回报是否匹配", growth: "学习、晋�
 
 function Stars({ label, value, change, large }: { label: string; value: number; change: (n: number) => void; large?: boolean }) {
   const [hover, setHover] = useState(0)
-  return <div role="group" aria-label={label} className="flex shrink-0 select-none" onMouseLeave={() => setHover(0)}>
+  return <div role="group" aria-label={label} className="flex shrink-0 select-none" onMouseLeave={() => setHover(0)} onBlur={() => setHover(0)}>
     {[1,2,3,4,5].map(n => <button type="button" key={n} aria-label={label + " " + n + " 星"} aria-pressed={value === n}
-      className={"grid place-items-center rounded-lg focus-visible:outline-2 focus-visible:outline-ring " + (large ? "size-11 min-[370px]:size-12 sm:size-14" : "size-11")}
+      tabIndex={n === (value || 1) ? 0 : -1}
+      className={"grid scroll-my-24 place-items-center rounded-lg focus-visible:outline-2 focus-visible:outline-ring " + (large ? "size-11 min-[370px]:size-12 sm:size-14" : "size-11")}
       onMouseEnter={() => setHover(n)} onClick={() => { change(n); setHover(0) }}
       onKeyDown={event => {
-        const step = event.key === "ArrowRight" || event.key === "ArrowUp" ? 1 : event.key === "ArrowLeft" || event.key === "ArrowDown" ? -1 : 0
-        if (!step) return
+        if (event.altKey || event.ctrlKey || event.metaKey || event.nativeEvent.isComposing) return
+        let next: number
+        switch (event.key) {
+          case "ArrowRight": case "ArrowUp": next = Math.min(n + 1, 5); break
+          case "ArrowLeft": case "ArrowDown": next = Math.max(n - 1, 1); break
+          case "Home": next = 1; break
+          case "End": next = 5; break
+          default:
+            if (!/^[1-5]$/.test(event.key)) return
+            next = Number(event.key)
+        }
         event.preventDefault()
-        const adjacent = step > 0 ? event.currentTarget.nextElementSibling : event.currentTarget.previousElementSibling
-        if (adjacent instanceof HTMLButtonElement) { adjacent.focus(); change(n + step); setHover(0) }
+        const target = event.currentTarget.parentElement?.children[next - 1]
+        if (target instanceof HTMLButtonElement) target.focus()
+        if (value !== next) change(next)
+        setHover(0)
       }}>
-      <Star strokeWidth={1.6} className={(large ? "size-9 sm:size-10" : "size-7") +
-        (n <= (hover || value) ? " fill-primary text-primary" : " text-muted-foreground/70")} />
+      <Star aria-hidden strokeWidth={1.6} className={(large ? "size-9 sm:size-10" : "size-7") +
+        (n <= (hover || value) ? " fill-primary text-primary" : " text-muted-foreground")} />
     </button>)}
   </div>
 }
@@ -110,7 +123,7 @@ function RatingEditor({ id, viewer, loading }: { id: string; viewer?: string; lo
     setError("")
     setBusy(true)
     try {
-      const response = await fetch(endpoint, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(form) })
+      const response = await fetch(endpoint, { method: "PUT", headers: formHeaders(viewer), body: JSON.stringify(form) })
       if (response.status === 401) {
         saveDraft()
         return router.push(login)
