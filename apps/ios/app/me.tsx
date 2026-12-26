@@ -12,7 +12,8 @@ import { Action, useDirectoryStyles } from "../components/DirectoryUI"
 import { MyRatings } from "../components/MyRatings"
 import { SolidInput } from "../components/SolidInput"
 import { SolidTopbar } from "../components/SinanPrimitives"
-import { deleteAccount, forumUnreadCount, getSession, getWebUrl, logout, type SessionUser } from "../lib/api"
+import { SessionChangedError, SessionVerificationError, deleteAccount, onExternalSessionChange, forumUnreadCount, getSession, getWebUrl, logout, type SessionUser } from "../lib/api"
+import { usePausedReview } from "../lib/reviewDraft"
 import { createHistoryReturn } from "../lib/historyReturn"
 
 type RatingsPosition = { owner: string; pages: number; offset: number }
@@ -53,9 +54,11 @@ export default function MeScreen() {
   const filing = process.env.EXPO_PUBLIC_APP_FILING_NUMBER
   const [user, setUser] = useState<SessionUser | null>(null)
   const [loading, setLoading] = useState(true)
+  const hasReview = !!usePausedReview(loading ? undefined : user?.id)
   const [failed, setFailed] = useState(false)
   const [retry, setRetry] = useState(0)
   const [error, setError] = useState("")
+  const rejectedDeletion = useRef(false)
   const [confirmation, setConfirmation] = useState("")
   const [expanded, setExpanded] = useState(false)
   const [busy, setBusy] = useState<"delete" | "logout">()
@@ -67,6 +70,18 @@ export default function MeScreen() {
     let active = true
     setLoading(true)
     setFailed(false)
+    if (rejectedDeletion.current) {
+      rejectedDeletion.current = false
+      setError("账号已变更或登录已过期，未执行注销。请重新确认账号。")
+    }
+    const unsubscribe = onExternalSessionChange(() => {
+      active = false
+      setLoading(true)
+      setPosition(undefined)
+      setUser(null)
+      setConfirmation("")
+      setRetry(n => n + 1)
+    })
     getSession()
       .then(session => {
         if (!active) return
@@ -85,6 +100,7 @@ export default function MeScreen() {
       .finally(() => { if (active) setLoading(false) })
     return () => {
       active = false
+      unsubscribe()
       setExpanded(false)
       setConfirmation("")
       setError("")
@@ -97,13 +113,22 @@ export default function MeScreen() {
     setBusy(action)
     setError("")
     try {
-      if (action === "delete") await deleteAccount()
+      if (action === "delete") await deleteAccount(user.id)
       else await logout()
       setPosition(undefined)
       setUser(null)
       router.replace(action === "delete" ? "/" : "/login")
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "操作未完成，请再试一次")
+      if (cause instanceof SessionChangedError) {
+        setUser(null)
+        setConfirmation("")
+        setExpanded(false)
+        rejectedDeletion.current = true
+        setRetry(n => n + 1)
+      } else if (cause instanceof SessionVerificationError) {
+        setConfirmation("")
+        setError("暂时无法核实账号，未执行注销。请检查网络后重试。")
+      } else setError(cause instanceof Error ? cause.message : "操作未完成，请再试一次")
     } finally { setBusy(undefined) }
   }
 
@@ -147,7 +172,7 @@ export default function MeScreen() {
           <MessageRow key={"messages-" + user.id} />
           <Row icon={MessageCircle} title="我的帖子" onPress={() => router.push({ pathname: "/community", params: { feed: "mine" } })} />
           <Row icon={UsersRound} title="关注的公司动态" onPress={() => router.push({ pathname: "/community", params: { feed: "following" } })} />
-          <Row icon={PenLine} title="写匿名评价" onPress={() => router.push("/submit")} />
+          <Row icon={PenLine} title={hasReview ? "继续写匿名评价" : "写匿名评价"} onPress={() => router.push("/submit")} />
         </>}
       </View>
       <View style={group}>

@@ -5,6 +5,7 @@ import { ChevronDown, MessageCircle, ThumbsUp } from "lucide-react-native"
 import { useColors } from "./Appearance"
 import { Action, useDirectoryStyles } from "./DirectoryUI"
 import { ForumComposer, type ForumDrafts } from "./ForumComposer"
+import { draftKey, type ForumInterruption } from "../lib/forumRecovery"
 import { categories, forumThread, votePost, type ForumPost, type ForumReply } from "../lib/api"
 
 function statusLabel(status: string) {
@@ -33,8 +34,9 @@ function ReplyPanel({ reply, focused }: { reply: ForumReply; focused?: boolean }
   </View>
 }
 
-export function ForumDiscussion({ owner, item, login, update, inCompany, drafts, initial, replyId, expanded, onToggle, beforeOpen, measure }: {
+export function ForumDiscussion({ owner, item, login, interrupted, recovered, update, inCompany, drafts, initial, replyId, expanded, onToggle, beforeOpen, measure }: {
   owner?: string; item: ForumPost; login?: (replyTo?: string) => void
+  interrupted: ForumInterruption; recovered: boolean
   update: (result: Pick<ForumPost, "usefulCount" | "isUseful">) => void
   inCompany: boolean; drafts: ForumDrafts; initial?: Discussion; replyId?: string
   expanded?: boolean; onToggle: (open: boolean) => void
@@ -42,7 +44,7 @@ export function ForumDiscussion({ owner, item, login, update, inCompany, drafts,
 }) {
   const S = useDirectoryStyles()
   const colors = useColors()
-  const [open, setOpen] = useState(() => expanded ?? (!!initial || drafts.has("reply:" + item.id)))
+  const [open, setOpen] = useState(() => expanded ?? (!!initial || drafts.has(draftKey({ post: item.id, company: item.companyId }))))
   const request = useRef(0)
   const pending = useRef(false)
   const voteLock = useRef(false)
@@ -56,7 +58,7 @@ export function ForumDiscussion({ owner, item, login, update, inCompany, drafts,
   const [voteError, setVoteError] = useState("")
   const visible = item.status === "visible"
   const focused = replyId && replies?.find(reply => reply.id === replyId && (visible || reply.isMine))
-  const canFold = !!replyId && (item.title.length > 42 || item.content.length > 60 ||
+  const canFold = (!!replyId || recovered) && (item.title.length > 42 || item.content.length > 60 ||
     item.title.split("\n").length > 3 || item.content.split("\n").length > 3)
 
   useEffect(() => {
@@ -118,6 +120,12 @@ export function ForumDiscussion({ owner, item, login, update, inCompany, drafts,
     setOpen(!open)
   }
 
+  const composer = login ? <Action label="登录后回复" onPress={() => login(item.id)} />
+    : owner && <ForumComposer owner={owner} interrupted={interrupted} drafts={drafts} post={item.id} company={item.companyId} published={() => {
+      setNote("回复已提交，审核通过后公开。")
+      void load(undefined, true)
+    }} />
+
   return <View onLayout={event => measure(event.nativeEvent.layout.y)}
     style={{ gap: 9, paddingTop: 16, paddingBottom: 6, borderTopColor: colors.borderSoft, borderTopWidth: 1 }}>
     <View style={S.row}>
@@ -157,15 +165,12 @@ export function ForumDiscussion({ owner, item, login, update, inCompany, drafts,
       ? <ReplyPanel focused reply={focused} />
       : <Text accessibilityLiveRegion="polite" style={S.text}>消息中的回复已删除或暂不可见。</Text>)}
     {visible && (open || replies || failed || loading) && <View style={{ display: open ? "flex" : "none", gap: 12, paddingBottom: 15 }}>
+      {recovered && composer}
       {replies?.map(reply => reply.id !== replyId && <ReplyPanel key={reply.id} reply={reply} />)}
       {loading ? <ActivityIndicator /> : (failed || cursor) && <Action label={failed ? "重新加载回复" : "更多回复"}
         onPress={() => void load(cursor ?? undefined)} />}
       {!!note && <Text accessibilityLiveRegion="polite" style={S.emphasis}>{note}</Text>}
-      {login ? <Action label="登录后回复" onPress={() => login(item.id)} />
-        : owner && <ForumComposer owner={owner} drafts={drafts} post={item.id} company={item.companyId} published={() => {
-          setNote("回复已提交，审核通过后公开。")
-          void load(undefined, true)
-        }} />}
+      {!recovered && composer}
     </View>}
   </View>
 }

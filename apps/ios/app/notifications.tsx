@@ -5,7 +5,7 @@ import { Bell, MailOpen, MessageCircle, ShieldCheck } from "lucide-react-native"
 import { useColors } from "../components/Appearance"
 import { Action, useDirectoryStyles } from "../components/DirectoryUI"
 import { SolidTopbar } from "../components/SinanPrimitives"
-import { ApiError, feedbackLabels, forumInbox, getSession, markForumRead, type ForumInbox, type ForumNotice } from "../lib/api"
+import { ApiError, feedbackLabels, forumInbox, getSession, markForumRead, onExternalSessionChange, type ForumInbox, type ForumNotice } from "../lib/api"
 
 function summary(item: ForumNotice) {
   if (item.kind === "reply") return "有人回复了你"
@@ -138,7 +138,13 @@ export default function NotificationsScreen() {
 
   useFocusEffect(useCallback(() => {
     void load()
+    const unsubscribe = onExternalSessionChange(() => {
+      position.current = null
+      setInbox(undefined)
+      void load()
+    })
     return () => {
+      unsubscribe()
       generation.current++
       setStatus("loading")
       setInbox(undefined)

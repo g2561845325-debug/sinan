@@ -1,3 +1,5 @@
+import { useContext, useRef } from "react"
+import { TabNavigationGuard, type TabGuard } from "../lib/tabNavigation"
 import { Redirect, router, Tabs, useSegments } from "expo-router"
 import { StatusBar } from "expo-status-bar"
 import { Building2, MessageCircle, UserRound } from "lucide-react-native"
@@ -12,6 +14,7 @@ const destinations = [
 ] as const
 
 function MainTabs() {
+  const guard = useContext(TabNavigationGuard)
   const styles = useStyles()
   const COLORS = useColors()
   const { bottom } = useSafeAreaInsets()
@@ -25,7 +28,11 @@ function MainTabs() {
         const active = selected === href
         const color = active ? COLORS.primaryForeground : COLORS.muted
         return <Pressable key={href} accessibilityRole="tab" accessibilityLabel={title}
-          aria-selected={active} accessibilityState={{ selected: active }} style={styles.item} onPress={() => router.navigate(href === "/search" ? { pathname: href, params: { intent: "" } } : href)}>
+          aria-selected={active} accessibilityState={{ selected: active }} style={styles.item} onPress={() => {
+            const navigate = () => router.navigate(href === "/search" ? { pathname: href, params: { intent: "" } } : href)
+            if (guard?.current) guard.current(navigate)
+            else navigate()
+          }}>
           <View style={[styles.icon, active && styles.active]}><Icon size={21} color={color} /></View>
           <Text style={{ color, fontSize: 12, fontWeight: active ? "700" : "500" }}>{title}</Text>
         </Pressable>
@@ -39,6 +46,7 @@ export default function RootLayout() {
 }
 
 function Navigation() {
+  const guard = useRef<TabGuard | null>(null)
   const { mode } = useAppearance()
   const colors = useColors()
   const [root, , child, detail] = useSegments() as string[]
@@ -47,14 +55,14 @@ function Navigation() {
     (root === "company" && child === "reviews" && !detail)
   )) return <Redirect href="/" />
 
-  return <>
+  return <TabNavigationGuard.Provider value={guard}>
     <StatusBar style={mode === "dark" ? "light" : "dark"} />
     <Tabs backBehavior="history" screenOptions={{ headerShown: false, tabBarHideOnKeyboard: true, sceneStyle: { backgroundColor: colors.bg } }} tabBar={() => <MainTabs />}>
       <Tabs.Screen name="index" options={{ title: "社区" }} />
       <Tabs.Screen name="search" options={{ title: "公司" }} />
       <Tabs.Screen name="me" options={{ title: "我的" }} />
     </Tabs>
-  </>
+  </TabNavigationGuard.Provider>
 }
 
 const useStyles = themed(COLORS => StyleSheet.create({

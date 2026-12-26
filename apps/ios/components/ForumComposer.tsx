@@ -3,28 +3,22 @@ import { Text, View } from "react-native"
 import { uuid } from "expo-modules-core"
 import { Action, useDirectoryStyles } from "./DirectoryUI"
 import { SolidInput } from "./SolidInput"
-import { categories, forumWrite, SessionChangedError } from "../lib/api"
+import { categories, forumWrite, SessionChangedError, SessionVerificationError } from "../lib/api"
+import { draftKey, type ForumDraft, type ForumDrafts, type ForumInterruption } from "../lib/forumRecovery"
 
-type ForumDraft = {
-  title: string
-  category: keyof typeof categories
-  content: string
-  requestId?: string
-}
-export type ForumDrafts = Map<string, ForumDraft>
+export type { ForumDrafts } from "../lib/forumRecovery"
 const empty: ForumDraft = { title: "", category: "experience", content: "" }
 
-export function ForumComposer({ owner, post, company, drafts, published }: {
-  owner: string
+export function ForumComposer({ owner, post, company, drafts, interrupted, published }: {
+  owner: string; interrupted: ForumInterruption
   post?: string; company: string; drafts: ForumDrafts; published: () => void
 }) {
   const S = useDirectoryStyles()
-  const key = post ? "reply:" + post : "company:" + company
+  const key = draftKey({ company, post })
   const [draft, setDraft] = useState(() => drafts.get(key) ?? empty)
   const { title, category, content } = draft
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState("")
-  const [changed, setChanged] = useState(false)
   const lock = useRef(false)
   const limit = post ? 1000 : 3000
   const hint = !post && title.trim().length < 4 ? "标题至少 4 个字"
@@ -43,8 +37,9 @@ export function ForumComposer({ owner, post, company, drafts, published }: {
     lock.current = true
     setBusy(true)
     setError("")
+    let requestId = draft.requestId
     try {
-      const requestId = draft.requestId || uuid.v4()
+      requestId ||= uuid.v4()
       const sending = { ...draft, requestId }
       drafts.set(key, sending)
       setDraft(sending)
@@ -60,12 +55,16 @@ export function ForumComposer({ owner, post, company, drafts, published }: {
       setDraft(empty)
       published()
     } catch (cause) {
-      if (cause instanceof SessionChangedError) setChanged(true)
+      if (cause instanceof SessionChangedError || cause instanceof SessionVerificationError) {
+        if (requestId && drafts.get(key)?.requestId === requestId) {
+          interrupted(cause instanceof SessionChangedError ? cause.reason : "verify", { company, post })
+        }
+        return
+      }
       setError(cause instanceof Error ? cause.message : "未提交，请重试")
     }
     finally { lock.current = false; setBusy(false) }
   }
-  if (changed) return <Text accessibilityRole="alert" style={S.error}>{error}请返回后重新进入。</Text>
   return <View style={{ gap: 10 }}>
     {!post && <>
       <View style={[S.row, { flexWrap: "wrap", justifyContent: "flex-start" }]}>

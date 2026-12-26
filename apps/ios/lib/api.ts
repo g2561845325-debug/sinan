@@ -58,17 +58,46 @@ async function setToken(token: string) {
   else await SecureStore.setItemAsync(TOKEN_KEY, token)
 }
 
-const signOutListeners = new Set<() => void>()
+const accountListeners = new Set<(owner: string | null) => void>()
+const externalListeners = new Set<() => void>()
+
+function storageChanged(event: StorageEvent) {
+  if (event.key !== null && event.key !== TOKEN_KEY) return
+  if (event.storageArea && event.storageArea !== window.localStorage) return
+  clearHistoryReturns()
+  if (event.newValue === null) accountListeners.forEach(listener => listener(null))
+  // Another window changed credentials. Recheck the session without passing
+  // a token through UI props or trusting an identity from local storage.
+  externalListeners.forEach(listener => listener())
+}
+
+function subscribe<T>(listeners: Set<T>, listener: T) {
+  const web = Platform.OS === "web" && typeof window !== "undefined"
+  if (web && !accountListeners.size && !externalListeners.size) window.addEventListener("storage", storageChanged)
+  listeners.add(listener)
+  return () => {
+    listeners.delete(listener)
+    if (web && !accountListeners.size && !externalListeners.size) window.removeEventListener("storage", storageChanged)
+  }
+}
+
+export function onAccountChange(listener: (owner: string | null) => void) {
+  return subscribe(accountListeners, listener)
+}
+
+export function onExternalSessionChange(listener: () => void) {
+  return subscribe(externalListeners, listener)
+}
+
 export function onSignOut(listener: () => void) {
-  signOutListeners.add(listener)
-  return () => { signOutListeners.delete(listener) }
+  return onAccountChange(owner => { if (owner === null) listener() })
 }
 
 async function deleteToken() {
-  clearHistoryReturns()
-  signOutListeners.forEach(listener => listener())
   if (Platform.OS === "web") await AsyncStorage.removeItem(TOKEN_KEY)
   else await SecureStore.deleteItemAsync(TOKEN_KEY)
+  clearHistoryReturns()
+  accountListeners.forEach(listener => listener(null))
 }
 
 async function getFingerprint() {
@@ -120,6 +149,9 @@ async function request<T>(
     const data = await response.json().catch(() => null)
     if (!response.ok) {
       const message = typeof data?.error === "string" ? data.error : ""
+      if (response.status === 401 && sessionToken !== undefined) {
+        throw new SessionChangedError(token === await getToken() ? "expired" : "changed")
+      }
       if (response.status === 429) throw new ApiError("操作频繁，请稍后再试", 429)
       if (response.status >= 500 && !/[一-鿿]/.test(message)) throw new ApiError("服务暂时不可用，请稍后重试", response.status)
       if (path === "/api/auth/login" && /credentials/i.test(message)) throw new ApiError("账号或密码不正确，请重新输入", response.status)
@@ -139,7 +171,9 @@ async function request<T>(
 async function persistSession(result: AuthApiResponse) {
   if (!result.user || !result.token) throw new ApiError("服务端未返回有效 iOS 会话", 502)
   await setToken(result.token)
-  return result.user
+  const user = result.user
+  accountListeners.forEach(listener => listener(user.id))
+  return user
 }
 
 export async function login(input: { email?: string; phone?: string; password: string }) {
@@ -185,8 +219,13 @@ export async function register(input: { email: string; verificationCode: string;
 }
 
 export async function getSession() {
-  const result = await request<AuthApiResponse>("/api/auth/me", {}, isAuthApiResponse)
-  return result.user
+  try {
+    const result = await request<AuthApiResponse>("/api/auth/me", {}, isAuthApiResponse)
+    return result.user
+  } catch (cause) {
+    if (cause instanceof ApiError && cause.status === 401) return null
+    throw cause
+  }
 }
 
 export async function logout() {
@@ -197,13 +236,16 @@ export function getWebUrl(path: string) {
   return `${API_URL}${path.startsWith("/") ? path : `/${path}`}`
 }
 
-export async function deleteAccount() {
+export async function deleteAccount(owner: string) {
+  const token = await verifiedToken(owner)
   await request(
     "/api/me/account",
     { method: "DELETE", body: JSON.stringify({ confirmation: "DELETE" }) },
     isDeleteAccountApiResponse,
+    token,
   )
-  await deleteToken()
+  // A different account may have signed in while the request was in flight.
+  if (token === await getToken()) await deleteToken()
 }
 
 export async function searchCompanies(query = "") {
@@ -280,17 +322,30 @@ export async function getResearchReport(slug: string) {
 }
 
 export class SessionChangedError extends ApiError {
-  constructor() { super("登录账号已变更，本次内容未提交。请重新确认账号。", 401) }
+  constructor(readonly reason: "expired" | "changed") {
+    super(reason === "expired" ? "登录已过期，本次内容未提交。" : "登录账号已变更，本次内容未提交。请重新确认账号。", 401)
+  }
+}
+
+export class SessionVerificationError extends ApiError {
+  constructor(status: number) {
+    super("暂时无法核实登录账号，本次内容未提交。请检查网络后重试。", status)
+  }
 }
 
 async function verifiedToken(owner: string) {
   // Verify and send with the same bearer, even if another tab changes accounts.
-  const token = await getToken()
-  const session = await request("/api/auth/me", {}, isAuthApiResponse, token)
-  if (!session.user || session.user.id !== owner || token !== await getToken()) {
-    throw new SessionChangedError()
+  try {
+    const token = await getToken()
+    const session = await request("/api/auth/me", {}, isAuthApiResponse, token)
+    if (token !== await getToken()) throw new SessionChangedError("changed")
+    if (!session.user) throw new SessionChangedError("expired")
+    if (session.user.id !== owner) throw new SessionChangedError("changed")
+    return token
+  } catch (cause) {
+    if (cause instanceof SessionChangedError) throw cause
+    throw new SessionVerificationError(cause instanceof ApiError ? cause.status : 0)
   }
-  return token
 }
 
 export async function submitReview(input: {

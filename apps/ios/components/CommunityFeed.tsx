@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState } from "react"
+import { useCallback, useEffect, useRef, useState } from "react"
 import { ActivityIndicator, Platform, Pressable, RefreshControl, ScrollView, Text, View } from "react-native"
 import { router, useFocusEffect } from "expo-router"
 import { createHistoryReturn } from "../lib/historyReturn"
@@ -8,7 +8,11 @@ import { useColors } from "./Appearance"
 import { CompanyOrbit } from "./CompanyOrbit"
 import { ForumComposer, type ForumDrafts } from "./ForumComposer"
 import { ForumDiscussion, type Discussion } from "./ForumDiscussion"
-import { ApiError, followedCompanies, followCompany, forumFeed, forumThread, getSession, type ForumPost, type ForumView } from "../lib/api"
+import {
+  draftKey, forgetForumDraft, pauseForumDraft, recoveryFor, takeForumDraft,
+  type ForumInterruption, type ForumTarget, type RecoveryTarget,
+} from "../lib/forumRecovery"
+import { ApiError, onAccountChange, onExternalSessionChange, followedCompanies, followCompany, forumFeed, forumThread, getSession, type ForumPost, type ForumView } from "../lib/api"
 
 const labels = { latest: "最新", useful: "最多赞同", following: "关注", mine: "我的帖子" }
 const views: ForumView[] = ["latest", "useful", "following"]
@@ -78,6 +82,18 @@ function waitForBack() {
   })
 }
 
+type Gate =
+  | { kind: "expired" | "confirm"; target: RecoveryTarget }
+  | { kind: "verify"; target: ForumTarget }
+  | { kind: "changed" | "gone" }
+
+function currentMember() {
+  return getSession().catch(cause => {
+    if (cause instanceof ApiError && cause.status === 401) return null
+    throw cause
+  })
+}
+
 type Props = { companyId?: string; name?: string; initialView?: "mine" | "following"; compose?: boolean; replyTo?: string; replyId?: string }
 
 export function CommunityFeed({ companyId, name, initialView, compose, replyTo, replyId }: Props) {
@@ -103,6 +119,14 @@ export function CommunityFeed({ companyId, name, initialView, compose, replyTo, 
   const personal = view === "following" || view === "mine"
   const filtered = !!initialView || !!replyTo
 
+  const source = JSON.stringify([companyId, initialView, replyTo, replyId])
+  const [gate, setGate] = useState<Gate>()
+  const [recovering, setRecovering] = useState(false)
+  const [verificationError, setVerificationError] = useState(false)
+  const [resumed, setResumed] = useState<string>()
+  const external = useRef(false)
+  const confirming = useRef(false)
+
   const history = companyId ? companyReturn : filtered ? personalReturn : homeReturn
   const localReturn = useRef<FeedReturn | undefined>(undefined)
   const leftViaLink = useRef(false)
@@ -115,6 +139,100 @@ export function CommunityFeed({ companyId, name, initialView, compose, replyTo, 
   const listTop = useRef<number | undefined>(undefined)
   const restore = useRef<Pick<FeedReturn, "offset" | "anchor"> | undefined>(undefined)
   const retryPosition = useRef<typeof restore.current>(undefined)
+
+  const erasePrivate = useCallback(() => {
+    request.current++
+    owner.current = undefined
+    drafts.clear()
+    setDrafts(new Map())
+    setChecking(true)
+    setUser(undefined)
+    setPosts([])
+    setDiscussion(undefined)
+    setNote("")
+    setWriting(false)
+    setResumed(undefined)
+    localReturn.current = undefined
+    leftViaLink.current = false
+    homeReturn.clear()
+    personalReturn.clear()
+    companyReturn.clear()
+  }, [drafts])
+
+  useEffect(() => onAccountChange(account => {
+    if (!account || (owner.current && owner.current !== account)) {
+      erasePrivate()
+      setGate(undefined)
+    }
+  }), [erasePrivate])
+
+  useFocusEffect(useCallback(() => onExternalSessionChange(() => {
+    request.current++
+    external.current = true
+    setChecking(true)
+    setGate(undefined)
+    setRefresh(n => n + 1)
+  }), []))
+
+  useEffect(() => {
+    if (gate?.kind !== "expired" && gate?.kind !== "confirm") return
+    const timer = setTimeout(() => setGate({ kind: "gone" }), Math.max(0, gate.target.until - Date.now()))
+    return () => clearTimeout(timer)
+  }, [gate])
+
+  const interrupted: ForumInterruption = (reason, target) => {
+    if (!user || user !== owner.current) return
+    const draft = drafts.get(draftKey(target))
+    setVerificationError(false)
+    if (reason === "verify") {
+      // A failed identity check is not a logout. Keep every editor hidden
+      // until a new check succeeds, without retrying a write automatically.
+      setGate({ kind: "verify", target })
+      return
+    }
+    if (reason === "expired" && draft) {
+      setGate({ kind: "expired", target: pauseForumDraft(user, source, target, draft) })
+    } else {
+      forgetForumDraft()
+      setGate({ kind: "changed" })
+    }
+    erasePrivate()
+  }
+
+  async function confirmAccount() {
+    if (confirming.current || (gate?.kind !== "confirm" && gate?.kind !== "verify")) return
+    confirming.current = true
+    setRecovering(true)
+    setVerificationError(false)
+    const revision = request.current
+    try {
+      const viewer = await currentMember()
+      if (revision !== request.current) return
+      if (!viewer) {
+        if (gate.kind === "verify") interrupted("expired", gate.target)
+        else { erasePrivate(); setGate({ kind: "expired", target: gate.target }) }
+        return
+      }
+      if (viewer.id !== user) {
+        interrupted("changed", gate.target)
+        return
+      }
+      if (gate.kind === "confirm") {
+        const recovered = takeForumDraft(viewer.id, gate.target)
+        if (!recovered) { setGate({ kind: "gone" }); return }
+        setDrafts(recovered)
+        setWriting(!gate.target.post)
+        setResumed(gate.target.post)
+      }
+      if (gate.target.post) expanded.current.set(gate.target.post, true)
+      setGate(undefined)
+    } catch {
+      if (revision === request.current) setVerificationError(true)
+    } finally {
+      confirming.current = false
+      setRecovering(false)
+    }
+  }
 
   function beforeOpen(id?: string) {
     if (checking) return
@@ -147,6 +265,9 @@ export function CommunityFeed({ companyId, name, initialView, compose, replyTo, 
   useFocusEffect(useCallback(() => {
     const current = ++request.current
     paging.current = false
+    setGate(undefined)
+    setVerificationError(false)
+    setResumed(undefined)
     setChecking(true)
     setBusy(true)
     setMoreFailed(false)
@@ -161,8 +282,12 @@ export function CommunityFeed({ companyId, name, initialView, compose, replyTo, 
     const transition = Platform.OS === "web" && returning && !history.read() ? waitForBack() : undefined
     // A browser Back can recreate this screen. Confirm the current viewer
     // before using the prior filter, open discussions or in-memory drafts.
-    const session = Promise.all([getSession(), transition]).then(([viewer]) => {
+    const session = Promise.all([currentMember(), transition]).then(([viewer]) => {
       if (current !== request.current) return null
+      if (external.current && owner.current && owner.current !== viewer?.id) {
+        setGate({ kind: "changed" })
+      }
+      external.current = false
       const candidate = Platform.OS === "web" ? history.read() : localReturn.current
       const prior = candidate && returningDrafts.get(candidate)
       if (candidate && prior && prior.owner === viewer?.id) {
@@ -227,9 +352,14 @@ export function CommunityFeed({ companyId, name, initialView, compose, replyTo, 
       }
       return { posts: Array.from(entries.values()), nextCursor: cursor, detail: undefined }
     }
-    Promise.all([session, loadFeed()]).then(([, result]) => {
+    Promise.all([session, loadFeed()]).then(([viewer, result]) => {
       if (current !== request.current) return
       const loaded = result?.posts ?? []
+      const thread = result?.detail?.post
+      const destination = thread?.status === "visible" ? { company: thread.companyId, post: thread.id }
+        : companyId && compose ? { company: companyId } : undefined
+      const paused = recoveryFor(viewer?.id, source, destination)
+      if (paused) setGate({ kind: viewer ? "confirm" : "expired", target: paused })
       const target = saved?.anchor
       if (saved && target && !loaded.some(item => item.id === target.id)) {
         restore.current = { offset: saved.offset }
@@ -251,7 +381,7 @@ export function CommunityFeed({ companyId, name, initialView, compose, replyTo, 
       setPosts([])
       setDiscussion(undefined)
     }
-  }, [companyId, compose, refresh, history, initialView, replyTo, replyId]))
+  }, [companyId, compose, refresh, history, initialView, replyTo, replyId, source]))
 
   async function more() {
     if (!cursor || busy || paging.current) return
@@ -311,6 +441,41 @@ export function CommunityFeed({ companyId, name, initialView, compose, replyTo, 
 
   const signIn = user ? undefined : (postId?: string) => login(false, postId)
   const title = replyTo ? "帖子讨论" : view === "mine" ? labels.mine : filtered ? "关注的公司动态" : companyId ? name || "公司社区" : "在场"
+  if (gate) {
+    const action = gate.kind === "expired" ? "重新登录" : gate.kind === "changed" ? "刷新当前账号" :
+      gate.kind === "verify" ? "重新核验账号" : gate.kind === "confirm" ? "恢复草稿" : "返回讨论"
+    const message = verificationError ? "暂时无法核实登录账号，请检查网络后重试。"
+      : gate.kind === "expired" ? "登录已过期，本次内容未提交。"
+      : gate.kind === "changed" ? "账号已变更，本次内容未提交。"
+      : gate.kind === "verify" ? "暂时无法核实账号，本次内容未提交。"
+      : gate.kind === "confirm" ? "已确认原账号，草稿尚未发布。"
+      : "草稿已过期，本次内容未提交。"
+    const detail = gate.kind === "expired" ? "仅保留" + (gate.target.post ? "这条回复" : "这篇帖子") + " 15 分钟。请用原账号登录，换号或退出登录将清除草稿。"
+      : gate.kind === "changed" ? "已清除原账号的草稿。请刷新后继续。"
+      : gate.kind === "verify" ? "草稿已隐藏。核验成功后可以继续编辑。"
+      : gate.kind === "confirm" ? "恢复后请核对内容，再手动提交。" : ""
+    function leave() {
+      forgetForumDraft()
+      setGate(undefined)
+      refreshFeed()
+    }
+    return <View style={S.screen}>
+      <SolidTopbar title={title} back={!!companyId || filtered} />
+      <ScrollView contentContainerStyle={S.body}>
+        <View style={[S.panel, { marginTop: 12 }]}>
+          <Text accessibilityRole="alert" style={S.name}>{message}</Text>
+          {!!detail && <Text style={S.text}>{detail}</Text>}
+          <Action active disabled={recovering} label={recovering ? "正在核验…" : action} onPress={() => {
+            if (gate.kind === "expired") login(!gate.target.post, gate.target.post)
+            else if (gate.kind === "verify" || gate.kind === "confirm") void confirmAccount()
+            else leave()
+          }} />
+          {(gate.kind === "expired" || gate.kind === "confirm") &&
+            <Action label="放弃草稿" disabled={recovering} onPress={leave} />}
+        </View>
+      </ScrollView>
+    </View>
+  }
   return <View style={S.screen}>
     <SolidTopbar title={title} back={!!companyId || filtered} right={replyTo ? undefined : companyId
       ? <Action label="给公司打分" onPress={() => { beforeOpen(); router.push(`/company/${companyId}/ratings`) }} />
@@ -336,7 +501,7 @@ export function CommunityFeed({ companyId, name, initialView, compose, replyTo, 
           </View>
         </View>
         {!checking && user && <View style={{ display: writing ? "flex" : "none" }}>
-          <ForumComposer key={user} owner={user} company={companyId} drafts={drafts} published={() => {
+          <ForumComposer key={user} owner={user} interrupted={interrupted} company={companyId} drafts={drafts} published={() => {
             setWriting(false)
             setNote("讨论已提交，审核通过后公开。可在「我的帖子」中查看。")
           }} />
@@ -363,7 +528,8 @@ export function CommunityFeed({ companyId, name, initialView, compose, replyTo, 
         })}
       </View>}
       {!checking && <View onLayout={event => { listTop.current = event.nativeEvent.layout.y; restoreOffset() }}>
-        {posts.map(item => <ForumDiscussion owner={user} key={item.id + (user || "")} item={item} inCompany={!!companyId}
+        {posts.map(item => <ForumDiscussion owner={user} interrupted={interrupted} recovered={resumed === item.id}
+          key={[item.companyId, item.id, user].join("/")} item={item} inCompany={!!companyId}
           expanded={expanded.current.get(item.id)} onToggle={open => expanded.current.set(item.id, open)}
           beforeOpen={() => beforeOpen(item.id)} measure={y => { rows.current.set(item.id, y); restoreOffset() }}
           drafts={drafts} initial={discussion} replyId={replyId} login={signIn} update={result => {

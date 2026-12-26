@@ -1,11 +1,14 @@
-import { useCallback, useRef, useState } from "react"
+import { useCallback, useEffect, useRef, useState } from "react"
 import { ActivityIndicator, Pressable, ScrollView, Text, View } from "react-native"
 import { router, useFocusEffect, useLocalSearchParams } from "expo-router"
 import { Star } from "lucide-react-native"
 import { useColors } from "../../../components/Appearance"
 import { SolidTopbar } from "../../../components/SinanPrimitives"
 import { Action, useDirectoryStyles } from "../../../components/DirectoryUI"
-import { ApiError, SessionChangedError, companyRating, saveCompanyRating, getCompany, getSession, type EmployeeRating, type RatingResult } from "../../../lib/api"
+import {
+  ApiError, SessionChangedError, SessionVerificationError, companyRating, saveCompanyRating, getCompany, getSession,
+  onAccountChange, onExternalSessionChange, type EmployeeRating, type RatingResult,
+} from "../../../lib/api"
 import { createHistoryReturn } from "../../../lib/historyReturn"
 
 const roles = [["current_employee","在职员工"], ["former_employee","前员工"], ["intern","实习生"]] as const
@@ -14,6 +17,7 @@ const empty = { pay_worth: 0, growth: 0, leader: 0, overtime_truth: 0, promise_d
 
 type Draft = {
   owner?: string
+  guest: boolean
   role?: EmployeeRating["role"]
   stars: number
   scores: EmployeeRating["dimensions"]
@@ -22,6 +26,16 @@ type Draft = {
 
 type Choices = Pick<Draft, "role" | "stars" | "scores">
 const guestReturn = createHistoryReturn<Choices & { companyId: string }>()
+
+type Form = {
+  state: "ready"
+  account?: string
+  data: RatingResult
+  value: Choices
+  stage: "edit" | "saved" | "guest" | "recover"
+}
+type Screen = Form | { state: "loading" | "failed" | "expired" | "changed" | "timeout" | "verify" }
+const lifetime = 15 * 60_000
 
 function Stars({ label, value, onChange, disabled }: { disabled: boolean; label: string; value: number; onChange: (v: number) => void }) {
   const colors = useColors()
@@ -43,101 +57,220 @@ function Editor({ id }: { id: string }) {
   const S = useDirectoryStyles()
   const colors = useColors()
   const [name, setName] = useState("")
-  const [account, setAccount] = useState<string>()
-  const [data, setData] = useState<RatingResult>()
-  const [role, setRole] = useState<EmployeeRating["role"]>()
-  const [stars, setStars] = useState(0)
-  const [scores, setScores] = useState(empty)
+  const [view, setView] = useState<Screen>({ state: "loading" })
   const [busy, setBusy] = useState(false)
-  const [saved, setSaved] = useState(false)
   const [error, setError] = useState("")
-  const [retry, setRetry] = useState(0)
   const scroll = useRef<ScrollView>(null)
+  const epoch = useRef(0)
   const draft = useRef<Draft | null>(null)
-  const [pendingDraft, setPendingDraft] = useState<Draft | null>(null)
-  function fill(value: Choices) {
-    setRole(value.role)
-    setStars(value.stars)
-    setScores(value.scores)
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+
+  // This editor is keyed by company. No account choices go into navigation or storage.
+  const forget = useCallback(() => {
+    clearTimeout(timer.current)
+    draft.current = null
+    guestReturn.clear()
+  }, [])
+
+  function remember(value: Choices, owner?: string) {
+    forget()
+    draft.current = { ...value, owner, guest: !owner, expires: Date.now() + lifetime }
+    timer.current = setTimeout(() => {
+      forget()
+      ++epoch.current
+      setBusy(false)
+      setView({ state: "timeout" })
+    }, lifetime)
   }
 
-  useFocusEffect(useCallback(() => {
-    let live = true
-    setPendingDraft(null)
-    setData(undefined)
+  const block = useCallback((state: "changed" | "expired" | "timeout" | "verify" | "failed") => {
+    ++epoch.current
+    if (state === "changed" || state === "timeout") forget()
+    setBusy(false)
     setError("")
-    setSaved(false)
-    Promise.all([getCompany(id), getSession(), companyRating(id)]).then(([company, user, result]) => {
-      if (!live) return
+    setView({ state })
+    scroll.current?.scrollTo({ y: 0, animated: false })
+  }, [forget])
+
+  const load = useCallback(async () => {
+    const current = ++epoch.current
+    setView({ state: "loading" })
+    setBusy(false)
+    setError("")
+    try {
+      const [company, user, result] = await Promise.all([getCompany(id), getSession(), companyRating(id)])
+      if (current !== epoch.current) return
       setName(company.shortName || company.name)
-      setAccount(user?.id)
-      setData(result)
-      setRole(result.mine?.role)
-      setStars(result.mine?.stars ?? 0)
-      setScores(result.mine?.dimensions ?? empty)
+      if (!user && result.mine) return block("changed")
       const previous = draft.current
-      draft.current = null
       const returned = guestReturn.read()
       if (returned || user) guestReturn.clear()
-      if (previous && previous.expires > Date.now()) {
-        if (previous.owner === user?.id) fill(previous)
-        else if (!previous.owner && user) setPendingDraft(previous)
-      } else if (!user && !result.mine && returned?.companyId === id) {
-        // Browser Back can remount the screen. Only restore a guest on the original history entry.
-        fill(returned)
+      const form: Form = {
+        state: "ready", account: user?.id, data: result, stage: "edit",
+        value: { role: result.mine?.role, stars: result.mine?.stars ?? 0, scores: result.mine?.dimensions ?? empty },
       }
-    }).catch(() => { if (live) setError("暂时无法获取评分") })
-    return () => { live = false }
-  }, [id, retry]))
+      if (previous) {
+        if (previous.expires <= Date.now()) return block("timeout")
+        if (previous.owner && !user) return block("expired")
+        if (previous.owner !== user?.id) return block("changed")
+        if (user) form.stage = previous.guest ? "guest" : "recover"
+        else {
+          form.value = { role: previous.role, stars: previous.stars, scores: previous.scores }
+          forget()
+        }
+      } else if (!user && returned?.companyId === id) {
+        // Browser Back can remount the guest's original history entry.
+        form.value = returned
+      }
+      setView(form)
+    } catch (cause) {
+      if (current !== epoch.current) return
+      if (cause instanceof ApiError && cause.status === 401 && draft.current?.owner) block("expired")
+      else block("failed")
+    }
+  }, [id, block, forget])
 
-  const missing = metrics.filter(([key]) => !scores[key])
-  const pending = [...(!role ? ["身份"] : []), ...(!stars ? ["总体评分"] : []), ...missing.map(([, label]) => label)]
+  useFocusEffect(useCallback(() => {
+    void load()
+    return () => {
+      ++epoch.current
+      setView({ state: "loading" })
+    }
+  }, [load]))
+
+  useEffect(() => {
+    const accountChange = onAccountChange(owner => {
+      const previous = draft.current
+      if (!owner || (previous?.owner && previous.owner !== owner)) {
+        block("changed")
+      } else if (previous?.guest && !previous.owner) {
+        // Only a successful login in this app may claim a guest's choices.
+        previous.owner = owner
+      }
+    })
+    const externalChange = onExternalSessionChange(() => {
+      // A new credential from another window is not a login handoff.
+      block("changed")
+    })
+    return () => {
+      accountChange()
+      externalChange()
+      clearTimeout(timer.current)
+      draft.current = null
+    }
+  }, [block])
+
   function login() {
-    // Keep only this company's choices in memory during the login round trip.
-    // Never put a role or score into the return URL or persistent storage.
-    if (pending.length < 7) {
-      draft.current = { owner: account, role, stars, scores, expires: Date.now() + 15 * 60_000 }
-      if (account === undefined && !data?.mine) guestReturn.save({ companyId: id, role, stars, scores })
+    if (view.state === "ready" && !view.account && (view.value.role || view.value.stars || Object.values(view.value.scores).some(Boolean))) {
+      remember(view.value)
+      guestReturn.save({ companyId: id, ...view.value })
     }
     router.push({ pathname: "/login", params: { next: `/company/${id}/ratings` } })
   }
+
+  function discard() {
+    forget()
+    if (view.state === "ready") setView({ ...view, stage: "edit" })
+    else void load()
+  }
+
+  async function restore() {
+    const previous = draft.current
+    if (view.state !== "ready" || busy || !previous) return
+    const current = ++epoch.current
+    setBusy(true)
+    try {
+      const user = await getSession()
+      if (current !== epoch.current) return
+      if (!user) return block("expired")
+      if (user.id !== previous.owner || user.id !== view.account) return block("changed")
+      if (previous.expires <= Date.now()) return block("timeout")
+      forget()
+      const { role, stars, scores } = previous
+      setView({ ...view, stage: "edit", value: { role, stars, scores } })
+      setBusy(false)
+    } catch (cause) {
+      if (current === epoch.current) block(cause instanceof ApiError && cause.status === 401 ? "expired" : "verify")
+    }
+  }
+
   async function save() {
-    if (!account || !role || pending.length || pendingDraft) return
-    if (busy) return
+    if (view.state !== "ready" || view.stage !== "edit" || !view.account || busy) return
+    const { role, stars, scores } = view.value
+    if (!role || !stars || metrics.some(([key]) => !scores[key])) return
+    const current = ++epoch.current
     setBusy(true)
     setError("")
     try {
-      const result = await saveCompanyRating(id, { role, stars, dimensions: scores }, account)
-      setData(result)
-      setSaved(true)
+      const result = await saveCompanyRating(id, { role, stars, dimensions: scores }, view.account)
+      if (current !== epoch.current) return
+      forget()
+      setView({ ...view, data: result, stage: "saved" })
       scroll.current?.scrollTo({ y: 0, animated: false })
     } catch (cause) {
-      if (cause instanceof SessionChangedError) {
-        setData(undefined)
-        setError(cause.message)
-      } else if (cause instanceof ApiError && cause.status === 401) login()
-      else setError(cause instanceof Error ? cause.message : "提交未成功，请再试一次")
-    } finally { setBusy(false) }
+      if (current !== epoch.current) return
+      if (cause instanceof SessionChangedError && cause.reason === "changed") block("changed")
+      else if (cause instanceof SessionVerificationError || (cause instanceof ApiError && cause.status === 401)) {
+        remember(view.value, view.account)
+        block(cause instanceof SessionVerificationError ? "verify" : "expired")
+      } else setError(cause instanceof Error ? cause.message : "提交未成功，请再试一次")
+    } finally {
+      if (current === epoch.current) setBusy(false)
+    }
   }
 
+  if (view.state !== "ready") {
+    const state = view.state
+    const messages = {
+      changed: "登录账号已变更，本次内容未提交。",
+      expired: "登录已过期，本次内容未提交。",
+      timeout: "草稿已过期，请重新打分。",
+      verify: "暂时无法核验账号，本次内容未提交。",
+      failed: "暂时无法获取评分，请检查网络。",
+    }
+    return <View style={S.screen}>
+      <SolidTopbar title="公司评分" back />
+      <ScrollView contentContainerStyle={S.body}>
+        {!!name && <Text style={S.title}>{name}</Text>}
+        {state === "loading" ? <ActivityIndicator color={colors.muted} accessibilityLabel="正在加载评分" /> : <View style={S.panel}>
+          <Text accessibilityRole="alert" style={S.name}>{messages[state]}</Text>
+          {state === "expired" || state === "verify" ? <>
+            <Text style={S.text}>草稿保留 15 分钟，仅原账号可恢复。</Text>
+            <Action label={state === "expired" ? "重新登录" : "重新核验账号"} active onPress={state === "expired" ? login : () => void load()} />
+            <Action label="放弃草稿" onPress={discard} />
+          </> : <Action label={state === "changed" ? "查看当前账号的打分" : state === "timeout" ? "重新打分" : "重试"}
+            active onPress={() => void load()} />}
+        </View>}
+      </ScrollView>
+    </View>
+  }
+
+  const { account, data, value, stage } = view
+  const { role, stars, scores } = value
+  const missing = metrics.filter(([key]) => !scores[key])
+  const pending = [...(!role ? ["身份"] : []), ...(!stars ? ["总体评分"] : []), ...missing.map(([, label]) => label)]
+  function change(fields: Partial<Choices>) {
+    if (view.state !== "ready" || busy) return
+    setError("")
+    setView({ ...view, value: { ...value, ...fields } })
+  }
   return <View style={S.screen}>
     <SolidTopbar title="公司评分" back />
-    <ScrollView ref={scroll} contentContainerStyle={[S.body, { gap: 13 }]}>
-      {!data && !!error && <Text accessibilityRole="alert" style={S.error}>{error}</Text>}
-      {!data ? error ? <Action label="重试" onPress={() => setRetry(n => n+1)} /> : <ActivityIndicator color={colors.muted} /> : <>
+    <ScrollView ref={scroll} contentContainerStyle={[S.body, { gap: 13 }]}
+      onContentSizeChange={() => { if (error) scroll.current?.scrollToEnd({ animated: false }) }}>
         <Text style={S.title}>{name}</Text>
         <Text style={S.emphasis}>{data.summary.stars == null ? "暂无评分" :
           `★ ${data.summary.stars.toFixed(1)} / 5  ·  ${data.summary.count} 份评分${process.env.EXPO_PUBLIC_DEMO_RATINGS === "true" ? "（含示例）" : ""}`}</Text>
-        {saved ? <View style={S.panel}>
+        {stage === "saved" ? <View style={S.panel}>
           <Text style={S.name}>你的打分已计入</Text>
           <Text style={S.text}>你的总体评分为 {stars} 星。</Text>
           <Action label="去公司社区" active onPress={() => router.push({ pathname: "/community", params: { companyId: id, name } })} />
-          <Action label="修改打分" onPress={() => setSaved(false)} />
-        </View> : pendingDraft ? <View style={S.panel}>
-          <Text style={S.name}>继续登录前的打分？</Text>
-          <Text style={S.text}>恢复草稿后可继续编辑，提交后才会更新评分。</Text>
-          <Action label="恢复草稿" active onPress={() => { fill(pendingDraft); setPendingDraft(null) }} />
-          <Action label={data.mine ? "保留原打分" : "重新打分"} onPress={() => setPendingDraft(null)} />
+          <Action label="修改打分" onPress={() => setView({ ...view, stage: "edit" })} />
+        </View> : stage !== "edit" ? <View style={S.panel}>
+          <Text style={S.name}>{stage === "guest" ? "继续登录前的打分？" : "恢复未提交的打分？"}</Text>
+          <Text style={S.text}>{data.mine ? `当前账号已有 ${data.mine.stars} 星打分。只有再次提交才会更新。` : "恢复后可以继续编辑，确认提交后才会计入评分。"}</Text>
+          <Action label={busy ? "正在核验账号…" : "恢复草稿"} disabled={busy} active onPress={restore} />
+          <Action label="放弃草稿" disabled={busy} onPress={discard} />
         </View> : <>
           {!account && <View style={S.panel}>
             <Text style={S.text}>先选星级，登录后确认提交。每家公司只计一票，可随时修改。</Text>
@@ -152,15 +285,15 @@ function Editor({ id }: { id: string }) {
           </View>
           <View style={[S.row, { flexWrap: "wrap" }]}>
             {roles.map(([key, label]) => <Action key={key} disabled={busy} label={label} wide active={role === key}
-              accessibilityState={{ selected: role === key }} onPress={() => setRole(key)} />)}
+              accessibilityState={{ selected: role === key }} onPress={() => change({ role: key })} />)}
           </View>
           <View style={[S.panel, { alignItems: "center" }]}>
             <Text style={S.name}>总体评分{stars ? " · " + stars + " 星" : ""}</Text>
-            <Stars disabled={busy} label="总体评分" value={stars} onChange={setStars} />
+            <Stars disabled={busy} label="总体评分" value={stars} onChange={n => change({ stars: n })} />
           </View>
           {metrics.map(([key,label]) => <View key={key} style={[S.row, { flexWrap: "wrap" }]}>
             <Text style={S.text}>{label}</Text>
-            <Stars disabled={busy} label={label} value={scores[key]} onChange={n => setScores(prev => ({ ...prev, [key]: n }))} />
+            <Stars disabled={busy} label={label} value={scores[key]} onChange={n => change({ scores: { ...scores, [key]: n } })} />
           </View>)}
           <Text style={S.meta}>只公开汇总结果，同一账号在同一家公司只计一次。</Text>
           {!!error && <Text accessibilityRole="alert" style={S.error}>{error}</Text>}
@@ -168,7 +301,6 @@ function Editor({ id }: { id: string }) {
           {account ? <Action active disabled={busy || !!pending.length} label={busy ? "提交中…" : data.mine ? "更新打分" : "提交打分"} onPress={save} />
             : <Action active label="登录并继续" onPress={login} />}
         </>}
-      </>}
     </ScrollView>
   </View>
 }

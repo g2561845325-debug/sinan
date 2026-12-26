@@ -41,11 +41,13 @@ export function SolidTopbar({
   subtitle,
   right,
   back,
+  onBack,
 }: {
   title: string
   subtitle?: string
   right?: ReactNode
   back?: boolean
+  onBack?: () => void
 }) {
   const S = useStyles()
   const insets = useSafeAreaInsets()
@@ -57,7 +59,7 @@ export function SolidTopbar({
           <TouchableOpacity
             accessibilityRole="button"
             accessibilityLabel="返回"
-            onPress={() => router.canGoBack() ? router.back() : router.replace("/")}
+            onPress={onBack ?? (() => router.canGoBack() ? router.back() : router.replace("/"))}
             style={S.backButton}
           >
             <Text style={S.backText}>‹</Text>

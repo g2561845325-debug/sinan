@@ -400,10 +400,13 @@ test("long review rechecks its owner on return and never sends a draft under ano
   await select.click()
   await page.getByLabel("岗位", { exact: true }).fill("仅原账号可见的岗位草稿")
   await tab(page, "我的").click()
-  const entry = page.getByRole("link", { name: "写匿名评价" })
+  await button(page, "暂存并离开").click()
+  const entry = page.getByRole("link", { name: "继续写匿名评价" })
   await entry.click()
+  await button(page, "恢复草稿").click()
   await expect(page.getByLabel("岗位", { exact: true })).toHaveValue("仅原账号可见的岗位草稿")
   await tab(page, "我的").click()
+  await button(page, "暂存并离开").click()
   await expect(entry).toBeVisible()
   user = { ...member, id: "another-account", displayName: "另一位用户" }
   await entry.click()
@@ -617,3 +620,313 @@ for (const action of ["提交打分", "发布讨论", "提交回复"]) {
     expect(errors).toEqual([])
   })
 }
+
+for (const mode of ["post", "reply"]) {
+  test("community " + mode + " resumes only after same-account confirmation without automatic submission", async ({ page }) => {
+    let expired = false
+    const writes = []
+    const post = {
+      id: "thread-12", companyId: id, companyName: company.name, category: "question", title: "新人的入职培训",
+      content: "想了解培训期间的安排。", status: "visible", authorLabel: "匿名成员", isMine: false,
+      createdAt: "2026-01-01T00:00:00Z", usefulCount: 1, replyCount: 0, isUseful: false,
+    }
+    const errors = await phone(page, (url, request) => {
+      if (url.pathname === "/api/auth/me" && !request.headers().authorization) {
+        return { json: { user: mode === "reply" && expired ? null : member } }
+      }
+      if (request.method() === "POST") {
+        writes.push({ path: url.pathname, body: request.postDataJSON() })
+        if (mode === "post" && writes.length === 1) return { status: 401, json: { error: "Authentication required" } }
+        return { json: { [mode]: { id: "submitted", status: "pending_review" } } }
+      }
+      if (url.pathname === "/api/forum/posts") return { json: { posts: [post], nextCursor: null } }
+      if (url.pathname.endsWith("/posts/" + post.id)) return { json: { post, replies: [], myReplies: [], nextCursor: null } }
+    })
+    const posting = mode === "post"
+    const draft = page.getByLabel(posting ? "帖子正文" : "回复内容", { exact: true })
+    const submit = button(page, posting ? "发布讨论" : "提交回复")
+    const content = "这份临时草稿只属于原来的会员"
+    await page.goto(posting ? "/community?companyId=" + id + "&compose=1" : "/")
+    if (posting) {
+      await page.getByLabel("帖子标题").fill("培训期间的真实体验")
+      await button(page, "面试交流").click()
+    } else await page.getByText(post.title, { exact: true }).click()
+    await draft.fill(content)
+    expired = true
+    await submit.click()
+    await expect(page.getByRole("alert")).toContainText("本次内容未提交")
+    await expect(draft).toHaveCount(0)
+    await button(page, "重新登录").click()
+    await expect(page).toHaveURL(/\/login\?/)
+    const next = new URL(new URL(page.url()).searchParams.get("next"), "https://app.example.test")
+    expect(next.searchParams.get(posting ? "companyId" : "replyTo")).toBe(posting ? id : post.id)
+    expect(await page.evaluate(() => JSON.stringify([location.href, history.state, localStorage, sessionStorage]))).not.toContain(content)
+    await signIn(page)
+    await expect(button(page, "恢复草稿")).toBeVisible()
+    await expect(draft).toHaveCount(0)
+    await button(page, "恢复草稿").click()
+    await expect(draft).toHaveValue(content)
+    if (posting) await expect(page.getByLabel("帖子标题")).toHaveValue("培训期间的真实体验")
+    expect(writes).toHaveLength(posting ? 1 : 0)
+    await submit.click()
+    await expect(page.getByText(posting ? /讨论已提交/ : /回复已提交/)).toBeVisible()
+    expect(writes).toHaveLength(posting ? 2 : 1)
+    if (posting) {
+      expect(writes[0]).toEqual(writes[1])
+      expect(writes[1].body).toMatchObject({ companyId: id, content, category: "interview" })
+    } else expect(writes[0].path).toBe("/api/forum/posts/" + post.id + "/replies")
+    expect(errors).toEqual([])
+  })
+}
+
+test("community verification outage preserves both drafts, changing accounts removes all private material", async ({ page }) => {
+  const posts = ["新人培训", "团队协作"].map((title, index) => ({
+    id: "thread-" + index, companyId: id, companyName: company.name, category: "experience", title,
+    content: "请分享具体经历。", status: "visible", authorLabel: "匿名", isMine: false,
+    createdAt: "2026-01-01T00:00:00Z", usefulCount: 0, replyCount: 0, isUseful: false,
+  }))
+  let user = member, offline = false
+  const errors = await phone(page, (url, request) => {
+    if (request.method() !== "GET") return
+    if (url.pathname === "/api/auth/me") return offline ? { status: 503, json: { error: "登录状态暂不可用" } } : { json: { user } }
+    if (url.pathname === "/api/forum/posts") return { json: { posts, nextCursor: null } }
+    const post = posts.find(item => url.pathname.endsWith("/posts/" + item.id))
+    if (post) return { json: {
+      post, replies: [], nextCursor: null, myReplies: user === member ? [
+        { id: "hidden", authorLabel: "我", isMine: true, status: "pending_review", content: "仅本人可见的内容" },
+      ] : [],
+    } }
+  })
+  const inputs = page.getByLabel("回复内容", { exact: true })
+  await page.goto("/")
+  for (const [index, post] of posts.entries()) {
+    await page.getByText(post.title, { exact: true }).click()
+    await inputs.nth(index).fill("第 " + index + " 条私有草稿")
+  }
+  offline = true
+  await button(page, "提交回复").first().click()
+  await expect(inputs).toHaveCount(0)
+  await expect(page.getByText("仅本人可见的内容")).toHaveCount(0)
+  offline = false
+  await button(page, "重新核验账号").click()
+  await expect(inputs.nth(0)).toHaveValue("第 0 条私有草稿")
+  await expect(inputs.nth(1)).toHaveValue("第 1 条私有草稿")
+  user = { ...member, id: "other" }
+  await button(page, "提交回复").first().click()
+  await expect(button(page, "刷新当前账号")).toBeVisible()
+  await expect(inputs).toHaveCount(0)
+  await expect(page.getByText("仅本人可见的内容")).toHaveCount(0)
+  await button(page, "刷新当前账号").click()
+  await page.getByText(posts[0].title, { exact: true }).click()
+  await expect(inputs).toHaveValue("")
+  expect(errors).toEqual([])
+})
+
+async function openRatingForRenewal(page, existing = false) {
+  const state = { user: member, offline: false, rejectPut: false, writes: [] }
+  const mine = existing ? {
+    role: "intern", stars: 2,
+    dimensions: { pay_worth: 2, growth: 2, leader: 2, overtime_truth: 2, promise_delivery: 2 },
+  } : null
+  const errors = await phone(page, (url, request) => {
+    if (url.pathname === "/api/auth/me") {
+      return state.offline ? { status: 503, json: { error: "离线" } } : { json: { user: state.user } }
+    }
+    if (!url.pathname.endsWith("/ratings")) return
+    if (request.method() === "PUT") {
+      state.writes.push(request.postDataJSON())
+      if (state.rejectPut) return { status: 401, json: { error: "请重新登录" } }
+    }
+    return { json: { mine: state.user?.id === member.id ? mine : null, summary: { stars: 4.6, count: 4 } } }
+  })
+  await page.goto("/company/" + id + "/ratings")
+  await button(page, "前员工").click()
+  await button(page, "总体评分 3 星").click()
+  for (const label of ["薪酬值得", "成长空间", "直属领导", "加班真实度", "承诺兑现"]) {
+    await button(page, label + " 4 星").click()
+  }
+  return { state, errors }
+}
+
+test("expired rating verification hides choices until the same account confirms recovery", async ({ page }) => {
+  const { state, errors } = await openRatingForRenewal(page)
+  state.user = null
+  await button(page, "提交打分").click()
+  await expect(page.getByRole("alert")).toContainText("登录已过期")
+  await expect(button(page, "前员工")).toHaveCount(0)
+  await expect(button(page, "总体评分 3 星")).toHaveCount(0)
+  await button(page, "重新登录").click()
+  state.user = member
+  await signIn(page)
+  await expect(button(page, "恢复草稿")).toBeVisible()
+  await expect(button(page, "提交打分")).toHaveCount(0)
+  await button(page, "恢复草稿").click()
+  await expect(page.getByText("已选 7 / 7")).toBeVisible()
+  await expect(button(page, "前员工")).toHaveAttribute("aria-pressed", "true")
+  await expect(button(page, "总体评分 3 星")).toHaveAttribute("aria-pressed", "true")
+  await expect(button(page, "成长空间 4 星")).toHaveAttribute("aria-pressed", "true")
+  expect(state.writes).toEqual([])
+  await button(page, "提交打分").click()
+  await expect(page.getByText("你的打分已计入")).toBeVisible()
+  expect(state.writes).toHaveLength(1)
+  expect(state.writes[0]).toMatchObject({ role: "former_employee", stars: 3, dimensions: { growth: 4 } })
+  expect(errors).toEqual([])
+})
+
+test("an expired rating write never retries after login and discarding leaves the saved rating intact", async ({ page }) => {
+  const { state, errors } = await openRatingForRenewal(page, true)
+  state.rejectPut = true
+  await button(page, "更新打分").click()
+  await expect(page.getByRole("alert")).toContainText("登录已过期")
+  await button(page, "重新登录").click()
+  await signIn(page)
+  await expect(button(page, "恢复草稿")).toBeVisible()
+  await button(page, "放弃草稿").click()
+  await expect(button(page, "实习生")).toHaveAttribute("aria-pressed", "true")
+  await expect(button(page, "总体评分 2 星")).toHaveAttribute("aria-pressed", "true")
+  await expect(button(page, "成长空间 2 星")).toHaveAttribute("aria-pressed", "true")
+  expect(state.writes).toHaveLength(1)
+  expect(errors).toEqual([])
+})
+
+test("rating verification can retry offline but a different account cannot restore any choices", async ({ page }) => {
+  const { state, errors } = await openRatingForRenewal(page)
+  state.offline = true
+  await button(page, "提交打分").click()
+  await expect(page.getByRole("alert")).toContainText("暂时无法核验账号")
+  await expect(button(page, "前员工")).toHaveCount(0)
+  state.offline = false
+  await button(page, "重新核验账号").click()
+  await expect(button(page, "恢复草稿")).toBeVisible()
+  state.user = { ...member, id: "another-owner" }
+  await button(page, "恢复草稿").click()
+  await expect(page.getByRole("alert")).toContainText("本次内容未提交")
+  await expect(button(page, "恢复草稿")).toHaveCount(0)
+  await button(page, "查看当前账号的打分").click()
+  await expect(page.getByText("已选 0 / 7")).toBeVisible()
+  expect(state.writes).toEqual([])
+  expect(errors).toEqual([])
+})
+
+
+test("leaving a review offers a memory-only pause and a deliberate restart of the safety check", async ({ page }) => {
+  const errors = await phone(page, url => {
+    if (url.pathname === "/api/auth/me") return { json: { user: member } }
+  })
+  await startReview(page)
+  await button(page, "返回").click()
+  await button(page, "继续填写").click()
+  await expect(button(page, "提交评价")).toBeEnabled()
+  await button(page, "返回").click()
+  await button(page, "暂存并离开").click()
+  await expect(page.getByRole("link", { name: "继续写匿名评价" })).toBeVisible()
+  expect(await page.evaluate(() => JSON.stringify([history.state, location.href, localStorage, sessionStorage]))).not.toContain("新人有专人带教")
+  await page.getByRole("link", { name: "继续写匿名评价" }).click()
+  await expect(page.getByText("新人有专人带教")).toHaveCount(0)
+  await button(page, "放弃草稿").click()
+  await button(page, "保留草稿").click()
+  await button(page, "恢复草稿").click()
+  await expect(page.getByText("新人有专人带教")).toBeVisible()
+  await expect(button(page, "提交评价")).toBeDisabled()
+  await expect(page.getByRole("checkbox", { checked: true })).toHaveCount(0)
+  await button(page, "返回").click()
+  await button(page, "放弃并离开").click()
+  await page.getByRole("link", { name: "写匿名评价", exact: true }).click()
+  await expect(page.getByText("公司与身份", { exact: true })).toBeVisible()
+  await expect(button(page, "恢复草稿")).toHaveCount(0)
+  expect(errors).toEqual([])
+})
+
+test("review verification failure conceals private content until a successful manual retry", async ({ page }) => {
+  let offline = false
+  const errors = await phone(page, url => {
+    if (url.pathname === "/api/auth/me") {
+      return offline ? { status: 503, json: { error: "temporarily unavailable" } } : { json: { user: member } }
+    }
+  })
+  await startReview(page)
+  offline = true
+  await button(page, "提交评价").click()
+  await expect(page.getByRole("alert")).toContainText("本次评价尚未提交")
+  await expect(page.getByText("新人有专人带教")).toHaveCount(0)
+  offline = false
+  await button(page, "重新加载").click()
+  await expect(page.getByText("新人有专人带教")).toBeVisible()
+  await expect(button(page, "提交评价")).toBeEnabled()
+  expect(errors).toEqual([])
+})
+
+test("a credential change in another window hides personal records and clears an open deletion confirmation", async ({ page }) => {
+  let user = member
+  let sessionCount = 0
+  const errors = await phone(page, url => {
+    if (url.pathname === "/api/auth/me") { sessionCount++; return { json: { user } } }
+    if (url.pathname === "/api/me/ratings") return { json: {
+      ratings: [{ companyId: id, companyName: "仅原账号可见", stars: 4, updatedAt: "2026-01-01T00:00:00Z" }], nextCursor: null,
+    } }
+  })
+  await page.goto("/me")
+  await button(page, "我的打分").click()
+  await expect(page.getByText("仅原账号可见")).toBeVisible()
+  await button(page, "账号与数据").click()
+  await page.getByLabel("确认永久注销", { exact: true }).fill("DELETE")
+  await expect(button(page, "永久注销账号")).toBeEnabled()
+  const emitStorage = key => page.evaluate(key => window.dispatchEvent(new StorageEvent("storage", {
+    key, newValue: "only-for-tests", storageArea: localStorage,
+  })), key)
+  await emitStorage("unrelated.setting")
+  await expect(page.getByLabel("确认永久注销", { exact: true })).toHaveValue("DELETE")
+  expect(sessionCount).toBe(1)
+  user = { ...member, id: "another", displayName: "第二位成员" }
+  await emitStorage("sinan.auth.token")
+  await expect(page.getByText(user.displayName)).toBeVisible()
+  await expect(page.getByText("仅原账号可见")).toHaveCount(0)
+  await expect(button(page, "永久注销账号")).toHaveCount(0)
+  await button(page, "账号与数据").click()
+  await expect(page.getByLabel("确认永久注销", { exact: true })).toHaveValue("")
+  expect(errors).toEqual([])
+})
+
+test("account deletion rechecks the original account before any destructive request", async ({ page }) => {
+  let user = member
+  const attempted = []
+  const errors = await phone(page, (url, request) => {
+    if (url.pathname === "/api/auth/me") return { json: { user } }
+    if (request.method() !== "GET") {
+      attempted.push(request.method())
+      return { status: 409, json: { error: "mock, no changes" } }
+    }
+  })
+  await page.goto("/me")
+  await button(page, "账号与数据").click()
+  await page.getByLabel("确认永久注销", { exact: true }).fill("DELETE")
+  user = { ...member, id: "another", displayName: "当前账号" }
+  await button(page, "永久注销账号").click()
+  await expect(page.getByRole("alert")).toContainText("未执行注销")
+  await expect(button(page, "永久注销账号")).toHaveCount(0)
+  await expect(page.getByText("当前账号", { exact: true })).toBeVisible()
+  expect(attempted).toEqual([])
+  expect(errors).toEqual([])
+})
+
+test("switching tabs in a company review asks before leaving and respects the requested destination", async ({ page }) => {
+  const errors = await phone(page, url => {
+    if (url.pathname === "/api/auth/me") return { json: { user: member } }
+  })
+  await startReview(page)
+  await tab(page, "公司").click()
+  await button(page, "继续填写").click()
+  await expect(button(page, "提交评价")).toBeEnabled()
+  await tab(page, "社区").click()
+  await button(page, "暂存并离开").click()
+  await expect(tab(page, "社区")).toHaveAttribute("aria-selected", "true")
+  await tab(page, "我的").click()
+  await page.getByRole("link", { name: "继续写匿名评价" }).click()
+  await button(page, "恢复草稿").click()
+  await expect(page.getByText("新人有专人带教")).toBeVisible()
+  await expect(button(page, "提交评价")).toBeDisabled()
+  await tab(page, "我的").click()
+  await button(page, "放弃并离开").click()
+  await expect(page.getByRole("link", { name: "写匿名评价", exact: true })).toBeVisible()
+  expect(errors).toEqual([])
+})

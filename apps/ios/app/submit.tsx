@@ -1,27 +1,20 @@
-import { useCallback, useEffect, useRef, useState } from "react"
-import { ActivityIndicator, AppState, Keyboard, Platform, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native"
+import { useCallback, useContext, useEffect, useRef, useState } from "react"
+import { ActivityIndicator, AppState, BackHandler, Keyboard, Modal, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native"
 import { router, useFocusEffect, useLocalSearchParams } from "expo-router"
 import { Check, CheckCircle2, ChevronDown, ShieldCheck } from "lucide-react-native"
 import { themed, useColors } from "../components/Appearance"
 import { Action, useDirectoryStyles } from "../components/DirectoryUI"
+import { TabNavigationGuard } from "../lib/tabNavigation"
 import { SolidInput } from "../components/SolidInput"
 import { SolidTopbar } from "../components/SinanPrimitives"
-import { ApiError, getCompany, getSession, onSignOut, searchCompanies, submitReview, type CompanyListItem } from "../lib/api"
+import { ApiError, getCompany, getSession, onAccountChange, onExternalSessionChange, SessionChangedError, SessionVerificationError, searchCompanies, submitReview, type CompanyListItem } from "../lib/api"
+import {
+  dimensions, emptyDraft, forgetPausedReview, keepReviewsFor, pauseReview, roles, usePausedReview,
+  type Draft, type Role, type Scores,
+} from "../lib/reviewDraft"
 
-const roles = {
-  在职员工: "current_employee", 离职员工: "former_employee", 面试者: "interviewee", 实习生: "intern", "外包 / 派遣": "contractor",
-}
-type Role = keyof typeof roles
-const dimensions = [
-  ["salaryScore", "薪资兑现", "pay_worth"],
-  ["workLifeBalanceScore", "工作生活平衡", "overtime_truth"],
-  ["managementClarityScore", "管理水平", "leader"],
-  ["growthScore", "成长空间", "growth"],
-  ["collaborationScore", "团队氛围"],
-  ["stabilityScore", "稳定性"],
-  ["integrityScore", "诚信度", "promise_delivery"],
-] as const
-type Scores = Partial<Record<typeof dimensions[number][0], number>>
+type GateReason = "expired" | "changed" | "failed"
+
 const tags = [
   "成长快", "项目含金量高", "流程清晰", "导师投入", "福利实在", "加班波动",
   "跨部门成本", "管理混乱", "承诺不一致", "新人友好", "节奏密集", "技术氛围好",
@@ -31,12 +24,6 @@ const checks = [
   "没有上传公司内部文件或截图", "没有泄露商业秘密或客户信息", "内容基于我的真实经历或合理主观感受",
 ]
 const steps = ["公司与身份", "工作评分", "真实体验", "发布前确认"]
-const emptyDraft = {
-  role: undefined as Role | undefined, jobTitle: "", score: undefined as number | undefined,
-  scores: {} as Scores, title: "", content: "", tags: [] as string[], salary: "",
-}
-type Draft = typeof emptyDraft
-
 function messageFor(error: unknown) {
   if (error instanceof ApiError) {
     if (error.status === 403 || error.status === 404) return "该公司目前无法评价，请返回第一步确认公司。"
@@ -45,6 +32,11 @@ function messageFor(error: unknown) {
     if (/[一-鿿]/.test(error.message)) return error.message
   }
   return "评价提交失败，请检查网络后重试。"
+}
+
+function backFromReview() {
+  if (router.canGoBack()) router.back()
+  else router.replace("/me")
 }
 
 export default function SubmitScreen() {
@@ -56,12 +48,28 @@ export default function SubmitScreen() {
   const next = companyId ? "/submit?companyId=" + encodeURIComponent(companyId) : "/submit"
   const [gate, setGate] = useState<"checking" | "ready" | "failed">("checking")
   const [owner, setOwner] = useState<string>()
+  const lastOwner = useRef<string | undefined>(undefined)
+  const [notice, setNotice] = useState("")
+  const [notVerified, setNotVerified] = useState(false)
   const [retry, setRetry] = useState(0)
-  const recheck = useCallback(() => { setGate("checking"); setRetry(n => n + 1) }, [])
+  function recheck(reason?: GateReason) {
+    setNotVerified(reason === "failed")
+    if (reason === "failed") { setGate("failed"); return }
+    setGate("checking")
+    if (reason === "expired") {
+      router.replace({ pathname: "/login", params: { next } })
+    } else setRetry(n => n + 1)
+  }
 
   // Keep a brief grace period for an expired session. An explicit sign-out
   // removes the editor straight away, even if the tab is not on screen.
-  useEffect(() => onSignOut(() => { setOwner(undefined); setGate("checking") }), [])
+  useEffect(() => onAccountChange(id => {
+    if (id === null || (lastOwner.current && lastOwner.current !== id)) {
+      if (!id) lastOwner.current = undefined
+      setOwner(undefined)
+      setGate("checking")
+    }
+  }), [])
   useEffect(() => {
     if (!owner || gate === "ready") return
     const timer = setTimeout(() => setOwner(undefined), 15 * 60_000)
@@ -82,6 +90,9 @@ export default function SubmitScreen() {
           router.replace({ pathname: "/login", params: { next } })
           return
         }
+        keepReviewsFor(user.id)
+        if (lastOwner.current && lastOwner.current !== user.id) setNotice("账号已切换，未提交的上一份评价已清除。")
+        lastOwner.current = user.id
         setOwner(user.id)
         setGate("ready")
       } catch {
@@ -93,12 +104,12 @@ export default function SubmitScreen() {
       if (state === "active") void check()
       else if (state === "background") { ++revision; setGate("checking") }
     })
-    if (Platform.OS === "web") window.addEventListener("storage", check)
+    const unsubscribe = onExternalSessionChange(check)
     return () => {
       ++revision
       setGate("checking")
       subscription.remove()
-      if (Platform.OS === "web") window.removeEventListener("storage", check)
+      unsubscribe()
     }
   }, [next, retry]))
 
@@ -107,18 +118,22 @@ export default function SubmitScreen() {
       <SolidTopbar title="写匿名评价" back />
       <View style={S.body}>
         {gate === "failed" ? <>
-          <Text accessibilityRole="alert" style={S.error}>暂时无法确认登录状态，请检查网络。</Text>
-          <Action label="重新加载" onPress={recheck} />
+          <Text accessibilityRole="alert" style={S.error}>{notVerified ? "本次评价尚未提交。请检查网络，重新确认账号后继续。" : "暂时无法确认登录状态，请检查网络。"}</Text>
+          <Action label="重新加载" onPress={() => recheck()} />
         </> : <ActivityIndicator color={colors.muted} accessibilityLabel="正在确认登录状态" />}
       </View>
     </>}
+    {gate === "ready" && !!notice && <View style={[S.row, S.panel]}>
+      <Text style={[S.text, { flex: 1 }]} accessibilityRole="alert">{notice}</Text>
+      <Action label="知道了" onPress={() => setNotice("")} />
+    </View>}
     {owner && <ReviewForm key={JSON.stringify([owner, companyId, initialQuery])} owner={owner}
       companyId={companyId} initialQuery={initialQuery} active={gate === "ready"} recheck={recheck} />}
   </View>
 }
 
 function ReviewForm({ owner, companyId, initialQuery, active, recheck }: {
-  owner: string; companyId: string; initialQuery: string; active: boolean; recheck: () => void
+  owner: string; companyId: string; initialQuery: string; active: boolean; recheck: (reason: GateReason) => void
 }) {
   const S = useDirectoryStyles()
   const styles = useStyles()
@@ -138,6 +153,22 @@ function ReviewForm({ owner, companyId, initialQuery, active, recheck }: {
   const [error, setError] = useState("")
   const [busy, setBusy] = useState(false)
   const [sent, setSent] = useState(false)
+  const guard = useContext(TabNavigationGuard)
+  const [departure, setDeparture] = useState<{ navigate: () => void }>()
+  const [restoring, setRestoring] = useState(false)
+  const [discarding, setDiscarding] = useState(false)
+  const paused = usePausedReview(active ? owner : undefined)
+  const offered = paused && !query && !company && !target ? paused
+    : paused && (company?.id ?? target) === paused.companyId && draft === emptyDraft ? paused : undefined
+  const live = useRef(0)
+  useEffect(() => {
+    if (!active) {
+      setRestoring(false)
+      setDeparture(undefined)
+      setDiscarding(false)
+    }
+    return () => { live.current++ }
+  }, [active])
   const { role, jobTitle, score, scores, content, title, salary } = draft
   const ready = company?.reviewStatus === "reviewable" && role !== undefined
   const validText = title.trim().length >= 2 && content.trim().length >= 20
@@ -185,8 +216,65 @@ function ReviewForm({ owner, companyId, initialQuery, active, recheck }: {
     setSent(false)
     go(0)
   }
+  const dirty = draft !== emptyDraft
+  const requestExit = useCallback((navigate: () => void) => {
+    if (busy || restoring) return
+    Keyboard.dismiss()
+    if (dirty) setDeparture({ navigate })
+    else navigate()
+  }, [dirty, busy, restoring])
+  useFocusEffect(useCallback(() => {
+    if (!active || sent || !guard || !(dirty || busy || restoring)) return
+    guard.current = requestExit
+    const back = BackHandler.addEventListener("hardwareBackPress", () => {
+      requestExit(backFromReview)
+      return true
+    })
+    return () => {
+      if (guard.current === requestExit) guard.current = null
+      back.remove()
+    }
+  }, [active, sent, guard, dirty, busy, restoring, requestExit]))
+
+  function leave(keep: boolean) {
+    if (keep && company) {
+      pauseReview({ owner, companyId: company.id, companyName: company.name, step, draft })
+    }
+    setDeparture(undefined)
+    changeCompany()
+    setTarget(companyId)
+    departure?.navigate()
+  }
+
+  async function resume() {
+    if (!offered || restoring) return
+    const revision = live.current
+    setRestoring(true)
+    setError("")
+    try {
+      const [session, current] = await Promise.all([getSession(), getCompany(offered.companyId)])
+      if (revision !== live.current) return
+      if (!session) return recheck("expired")
+      if (session.id !== owner) return recheck("changed")
+      if (offered.expires <= Date.now()) return setError("草稿已过期，请重新填写。")
+      if (current.id !== offered.companyId || current.reviewStatus !== "reviewable") {
+        return setError("暂时无法评价这家公司，草稿仍在。")
+      }
+      setCompany(current)
+      setTarget(current.id)
+      update(offered.draft)
+      go(offered.step)
+      forgetPausedReview()
+    } catch {
+      if (revision === live.current) setError("暂时无法恢复，请检查网络后重试。")
+    } finally {
+      if (revision === live.current) setRestoring(false)
+    }
+  }
+
   async function send() {
     if (locked.current || !company || !ready || !role || score === undefined || !validText || !safe) return
+    const revision = live.current
     locked.current = true
     setBusy(true)
     setError("")
@@ -206,9 +294,9 @@ function ReviewForm({ owner, companyId, initialQuery, active, recheck }: {
       setDraft(emptyDraft)
       setChecked([])
     } catch (cause) {
-      if (cause instanceof ApiError && cause.status === 401) {
+      if (cause instanceof SessionChangedError || cause instanceof SessionVerificationError) {
         setError("本次评价尚未提交，请确认内容后重试。")
-        recheck()
+        if (live.current === revision) recheck(cause instanceof SessionVerificationError ? "failed" : cause.reason)
       } else setError(messageFor(cause))
     } finally {
       locked.current = false
@@ -227,7 +315,19 @@ function ReviewForm({ owner, companyId, initialQuery, active, recheck }: {
     </View>
   </>
   return <>
-    <SolidTopbar title="写匿名评价" back right={<Text style={S.meta}>第 {step + 1} / {steps.length} 步</Text>} />
+    <SolidTopbar title="写匿名评价" back onBack={() => requestExit(backFromReview)} right={<Text style={S.meta}>第 {step + 1} / {steps.length} 步</Text>} />
+    <Modal transparent visible={!!departure} animationType="fade" onRequestClose={() => setDeparture(undefined)}>
+      <View style={styles.veil}>
+        <ScrollView style={styles.leaveSheet} contentContainerStyle={{ padding: 20, gap: 14 }}>
+          <Text accessibilityRole="header" style={S.name}>这份评价还没提交</Text>
+          <Text style={S.text}>暂存后，15 分钟内可从「我的」继续写。草稿只保留在本次打开的应用里，刷新、关闭或退出账号会清除。</Text>
+          {paused && paused.companyId !== company?.id && <Text style={S.emphasis}>暂存将替换之前的草稿。</Text>}
+          <Action active label="暂存并离开" onPress={() => leave(true)} />
+          <Action label="继续填写" onPress={() => setDeparture(undefined)} />
+          <Action label="放弃并离开" onPress={() => leave(false)} />
+        </ScrollView>
+      </View>
+    </Modal>
     <ScrollView ref={scroll} style={S.screen} contentContainerStyle={S.body}
       automaticallyAdjustKeyboardInsets keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag">
       <View style={S.row} accessibilityRole="progressbar" accessibilityValue={{ min: 1, now: step + 1, max: steps.length }}>
@@ -235,6 +335,21 @@ function ReviewForm({ owner, companyId, initialQuery, active, recheck }: {
       </View>
       <Text accessibilityRole="header" accessibilityLiveRegion="polite" style={S.title}>{steps[step]}</Text>
       {step === 0 && <>
+        {offered && <View style={S.panel}>
+          {!!error && <Text style={S.error} accessibilityRole="alert">{error}</Text>}
+          <Text style={S.name}>未提交的评价 · {offered.companyName}</Text>
+          <Text style={S.meta}>{steps[offered.step]} · 暂存 15 分钟，恢复后请重新确认匿名检查。</Text>
+          {discarding ? <>
+            <Text style={S.text}>确认放弃这份草稿？清除后无法找回。</Text>
+            <View style={[S.row, styles.wrap]}>
+              <Action label="保留草稿" onPress={() => setDiscarding(false)} />
+              <Action label="确认放弃" onPress={() => { setDiscarding(false); forgetPausedReview(); setError("") }} />
+            </View>
+          </> : <View style={[S.row, styles.wrap]}>
+            <Action label="放弃草稿" disabled={restoring} onPress={() => setDiscarding(true)} />
+            <Action label={restoring ? "正在核验…" : "恢复草稿"} active disabled={restoring} onPress={resume} />
+          </View>}
+        </View>}
         {company ? <View style={S.card}>
           <Text style={S.name}>{company.name}</Text>
           <Text style={S.meta}>{[company.industry, company.city].filter(Boolean).join(" · ")}</Text>
@@ -247,7 +362,7 @@ function ReviewForm({ owner, companyId, initialQuery, active, recheck }: {
             </View>
           </> : <Action label="更换公司" onPress={() => draft === emptyDraft ? changeCompany() : setChanging(true)} />}
         </View> : <>
-          {!target && <SolidInput accessibilityLabel="搜索公司" placeholder="输入公司名称、品牌或股票代码" value={query}
+          {!target && <SolidInput editable={!restoring} accessibilityLabel="搜索公司" placeholder="输入公司名称、品牌或股票代码" value={query}
             maxLength={80} style={S.input} onChangeText={value => { setResults(undefined); setQuery(value) }} testID="submit-company-input" />}
           {searchError ? <>
             <Text accessibilityRole="alert" style={S.error}>无法加载公司，请重试或换个关键词。</Text>
@@ -255,13 +370,13 @@ function ReviewForm({ owner, companyId, initialQuery, active, recheck }: {
             {!!target && <Action label="搜索其他公司" onPress={changeCompany} />}
           </> : !results ? <ActivityIndicator accessibilityLabel="正在查找公司" color={colors.muted} /> :
             !results.length ? <Text style={S.meta}>没有匹配的公司。试试公司全名、简称或股票代码。</Text> :
-              <View style={S.card}>{results.map(item => <Pressable key={item.id} accessibilityRole="button"
+              <View style={S.card}>{results.map(item => <Pressable key={item.id} disabled={restoring} accessibilityRole="button"
                 testID={`submit-company-option-${item.id}`} onPress={() => { Keyboard.dismiss(); setCompany(item) }} style={styles.option}>
                 <Text style={S.name}>{item.name}</Text>
                 <Text style={S.meta}>{[item.industry, item.city].filter(Boolean).join(" · ")}</Text>
               </Pressable>)}</View>}
         </>}
-        {company?.reviewStatus === "reviewable" && !changing && <>
+        {company?.reviewStatus === "reviewable" && !changing && !offered && <>
           <Text style={S.name}>你与这家公司的关系</Text>
           <View style={styles.choices}>
             {(Object.keys(roles) as Role[]).map(item => <Action key={item} label={item} active={role === item}
@@ -327,7 +442,7 @@ function ReviewForm({ owner, companyId, initialQuery, active, recheck }: {
           <Text style={[S.text, { flex: 1 }]}>{item}</Text>
         </Pressable>)}
       </>}
-      {!!error && <Text style={S.error} accessibilityRole="alert">{error}</Text>}
+      {!!error && !(offered && step === 0) && <Text style={S.error} accessibilityRole="alert">{error}</Text>}
       <View style={[S.row, styles.wrap]}>
         {step > 0 && <Action label="上一步" disabled={busy} onPress={() => go(step - 1)} testID="submit-prev" />}
         <Action wide active label={step === 3 ? busy ? "提交中…" : "提交评价" : "下一步"}
@@ -378,6 +493,8 @@ function Dimensions({ scores, onChange }: { scores: Scores; onChange: (scores: S
 }
 
 const useStyles = themed(colors => StyleSheet.create({
+  veil: { flex: 1, backgroundColor: "rgba(0,0,0,0.62)", padding: 16, justifyContent: "center", alignItems: "center" },
+  leaveSheet: { flexGrow: 0, maxHeight: "90%", width: "100%", maxWidth: 420, backgroundColor: colors.card, borderRadius: 22, borderWidth: 1, borderColor: colors.border },
   progress: { height: 4, borderRadius: 2, flex: 1, backgroundColor: colors.surfaceHover },
   choices: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
   wrap: { flexWrap: "wrap" },
