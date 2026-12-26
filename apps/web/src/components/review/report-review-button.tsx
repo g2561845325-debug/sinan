@@ -41,9 +41,9 @@ export function ReportReviewButton({ reviewId, compact = false }: { reviewId: st
     return (
       <WebButton
         type="button"
-        variant="danger"
+        variant={compact ? "quiet" : "danger"}
         size="sm"
-        className="rounded-[9px]"
+        className={compact ? "size-11 p-0 hover:text-destructive" : "rounded-[9px]"}
         data-testid={`report-button-${reviewId}`}
         onClick={() => setOpen(true)}
       >

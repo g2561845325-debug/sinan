@@ -1,5 +1,5 @@
-import { useCallback, useRef, useState } from "react"
-import { ActivityIndicator, ScrollView, StyleSheet, Text, View } from "react-native"
+import { useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { ActivityIndicator, Platform, ScrollView, StyleSheet, Text, View } from "react-native"
 import { useFocusEffect, useLocalSearchParams, router } from "expo-router"
 
 import { AppFooter } from "../../../components/AppShellBits"
@@ -8,7 +8,8 @@ import { MobileReviewCard } from "../../../components/MobileReviewCard"
 import { SolidButton } from "../../../components/SolidButton"
 import { SolidCard } from "../../../components/SolidCard"
 import { SolidTopbar } from "../../../components/SinanPrimitives"
-import { getCompany, getCompanyReviews, onExternalSessionChange, type CompanyListItem, type CompanyReviewsPage } from "../../../lib/api"
+import { getCompany, getCompanyReviews, getSession, onAccountChange, onExternalSessionChange, type CompanyListItem, type CompanyReviewsPage } from "../../../lib/api"
+import { companyReviewReading } from "../../../lib/companyReviewReading"
 import { companyRecommendation, companyScore } from "../../../lib/company-metrics"
 import { themed, useColors } from "../../../components/Appearance"
 
@@ -16,6 +17,8 @@ export default function CompanyScreen() {
   const S = useStyles()
   const colors = useColors()
   const { id } = useLocalSearchParams<{ id: string }>()
+  const scroll = useRef<ScrollView>(null)
+  const reading = useMemo(() => companyReviewReading(id, scroll), [id])
   const [company, setCompany] = useState<CompanyListItem | null>(null)
   const [retry, setRetry] = useState(0)
   const [failed, setFailed] = useState(false)
@@ -33,7 +36,11 @@ export default function CompanyScreen() {
     <SolidTopbar title="公司详情" back right={
       <SolidButton title="公司库" size="sm" variant="secondary" onPress={() => router.navigate("/search")} />
     } />
-    <ScrollView contentContainerStyle={S.content}>
+    <ScrollView ref={scroll} contentContainerStyle={S.content} scrollEventThrottle={32}
+      onScroll={event => reading.scroll(event.nativeEvent)} onScrollBeginDrag={reading.stop} onTouchMove={reading.stop}
+      {...Platform.OS === "web" && { onWheel: reading.stop, onKeyDown: (event: { key: string }) => {
+        if (["PageUp", "PageDown", "Home", "End", "ArrowUp", "ArrowDown", " "].includes(event.key)) reading.stop()
+      } }}>
       {failed ? <SolidCard variant="subtle" style={S.card}>
         <Text accessibilityRole="alert" style={S.error}>公司信息暂时无法加载。</Text>
         <SolidButton title="重新加载" variant="secondary" size="sm" onPress={() => setRetry(n => n + 1)} />
@@ -41,7 +48,7 @@ export default function CompanyScreen() {
         <ActivityIndicator accessibilityLabel="正在加载公司" style={S.loader} color={colors.muted} />
       ) : <>
         <CompanyIntelligencePanel company={company} />
-        <CompanyReviews key={company.id} company={company} />
+        <CompanyReviews key={company.id} company={company} reading={reading} />
         <AppFooter />
       </>}
     </ScrollView>
@@ -49,46 +56,64 @@ export default function CompanyScreen() {
 }
 
 // A slow or failed review request must not block the rating and community links.
-function CompanyReviews({ company }: { company: CompanyListItem }) {
+function CompanyReviews({ company, reading }: { company: CompanyListItem; reading: ReturnType<typeof companyReviewReading> }) {
   const S = useStyles()
   const colors = useColors()
   const [page, setPage] = useState<CompanyReviewsPage>()
   const [status, setStatus] = useState<"loading" | "ready" | "failed">("loading")
-  const pending = useRef<Promise<CompanyReviewsPage> | null>(null)
+  const pending = useRef<symbol | null>(null)
 
-  const load = useCallback(async (cursor?: string) => {
-    if (cursor && pending.current) return
-    if (!cursor) setPage(undefined)
+  const load = useCallback(async (previous?: CompanyReviewsPage) => {
+    if (previous && pending.current) return
+    if (!previous) {
+      reading.reset()
+      setPage(undefined)
+    }
     setStatus("loading")
-    const request = getCompanyReviews(company.id, cursor)
+    const request = Symbol()
     pending.current = request
+    let cursor = previous?.nextCursor ?? undefined
+    const rows = new Map(previous?.reviews.map(review => [review.id, review]))
     try {
-      const batch = await request
+      const returning = !previous && await reading.returning()
       if (pending.current !== request) return
-      setPage(previous => {
-        const existing = cursor && previous ? previous.reviews : []
-        const rows = new Map(existing.map(review => [review.id, review]))
+      if (returning) {
+        const user = await getSession()
+        if (pending.current !== request) return
+        reading.start(user?.id ?? null)
+      }
+      do {
+        const batch = await getCompanyReviews(company.id, cursor)
+        if (pending.current !== request) return
+        if (!returning && !cursor && (batch.reviews.length || batch.nextCursor)) reading.identify(getSession())
         for (const review of batch.reviews) {
           if (!rows.has(review.id)) rows.set(review.id, review)
         }
-        return { reviews: Array.from(rows.values()), nextCursor: batch.nextCursor }
-      })
+        cursor = batch.nextCursor ?? undefined
+        setPage({ reviews: Array.from(rows.values()), nextCursor: batch.nextCursor })
+      } while (reading.next(new Set(rows.keys()), !!cursor))
       setStatus("ready")
     } catch {
       if (pending.current === request) setStatus("failed")
     } finally {
       if (pending.current === request) pending.current = null
     }
-  }, [company.id])
+  }, [company.id, reading])
 
   // Author blocks are account-specific. Refresh the server-filtered feed on
   // return, account changes or a block, ignoring any older in-flight page.
-  const refresh = useCallback(() => { void load() }, [load])
+  const refresh = useCallback(() => { reading.forget(); void load() }, [reading, load])
+  useEffect(() => onAccountChange(reading.forget), [reading])
   useFocusEffect(useCallback(() => {
-    refresh()
+    void load()
     const unsubscribe = onExternalSessionChange(refresh)
-    return () => { unsubscribe(); pending.current = null }
-  }, [refresh]))
+    return () => {
+      unsubscribe()
+      pending.current = null
+      reading.reset()
+      setPage(undefined)
+    }
+  }, [load, refresh, reading]))
 
   const count = company.reviewCount
   const loaded = page?.reviews.length ?? 0
@@ -98,7 +123,7 @@ function CompanyReviews({ company }: { company: CompanyListItem }) {
   const recommendation = companyRecommendation(company)
   const write = () => router.push({ pathname: "/submit", params: { companyId: company.id } })
 
-  return <View style={S.reviews}>
+  return <View style={S.reviews} onLayout={event => reading.list(event.nativeEvent.layout.y)}>
     <View style={S.sectionHeader}>
       <View style={S.heading}>
         <Text accessibilityRole="header" style={S.sectionTitle}>公开长评价</Text>
@@ -112,14 +137,10 @@ function CompanyReviews({ company }: { company: CompanyListItem }) {
       {recommendation !== "—" && <Text style={S.meta}>{recommendation} 推荐入职</Text>}
     </View>}
     {page?.reviews.map(review =>
-      <MobileReviewCard
-        key={review.id}
-        review={review}
-        companyId={company.id}
-        showDetailLink={false}
-        showDiscussionAction={false}
-        onBlocked={refresh}
-      />
+      <View key={review.id} onLayout={event => reading.row(review.id, event.nativeEvent.layout)}>
+        <MobileReviewCard review={review} companyId={company.id} showDetailLink={false}
+          showDiscussionAction={false} onBlocked={refresh} />
+      </View>
     )}
     {page && !loaded && !more && <SolidCard variant="subtle" style={S.card}>
       <Text style={S.label}>{count ? "暂无可查看的长评价" : "还没有公开的长评价"}</Text>
@@ -130,9 +151,9 @@ function CompanyReviews({ company }: { company: CompanyListItem }) {
     </Text>}
     {status === "failed" ? <SolidCard variant="subtle" style={S.card}>
       <Text accessibilityRole="alert" style={S.error}>{more ? "更多评价暂时无法加载。" : "长评价暂时无法加载。"}</Text>
-      <SolidButton title="重试加载评价" variant="secondary" size="sm" onPress={() => void load(more ?? undefined)} />
+      <SolidButton title="重试加载评价" variant="secondary" size="sm" onPress={() => void load(page)} />
     </SolidCard> : status === "loading" ? <ActivityIndicator accessibilityLabel="正在加载评价" color={colors.muted} />
-      : more && <SolidButton title="加载更多评价" variant="secondary" onPress={() => void load(more)} />}
+      : more && <SolidButton title="加载更多评价" variant="secondary" onPress={() => void load(page)} />}
   </View>
 }
 

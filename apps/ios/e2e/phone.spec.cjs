@@ -933,7 +933,7 @@ test("switching tabs in a company review asks before leaving and respects the re
 
 function publicCompanyReview(number) {
   return {
-    id: "entry-" + number, companyId: id, authorRole: "former_employee", authorLabel: "匿名",
+    id: "entry-" + number, companyId: id, authorRole: "former_employee", authorLabel: "匿名", employmentStatus: number === 1 ? "intern" : null,
     jobTitle: number === 1 ? "工程师" : null, city: number === 21 ? "上海" : null,
     title: "工作经历第 " + number + " 条", content: "有两周入职培训。",
     directionScore: "8.2", usefulCount: 1, discussionCount: 0, tags: [],
@@ -971,7 +971,9 @@ test("public company reviews keep the first 20 during retry and append only new 
   await button(page, "重试加载评价").click()
   await expect(cards).toHaveCount(21)
   await expect(cards.last()).toHaveText("工作经历第 21 条")
-  await expect(page.getByText(/former_employee|^·/)).toHaveCount(0)
+  await expect(page.getByText(/former_employee|intern|^·/)).toHaveCount(0)
+  await expect(page.getByText(/匿名评价者.*实习生/)).toHaveCount(1)
+  await expect(page.getByText(/匿名评价者.*离职员工/)).toHaveCount(20)
   await expect(page.getByText(/^工程师 · 2026/)).toBeVisible()
   await expect(page.getByText(/^上海 · 2026/)).toBeVisible()
   await expect(page.getByText("工作经历第 20 条", { exact: true })).toHaveCount(1)
@@ -1004,3 +1006,88 @@ test("an empty filtered review page with a cursor still allows reading the next 
   expect(cursors).toEqual([null, "next"])
   expect(errors).toEqual([])
 })
+
+
+for (const path of ["browser back", "rating back button", "account change", "reader took over"]) {
+  test("company review reading position on " + path, async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 568 })
+    const cursors = []
+    const other = path === "account change"
+    const manual = path === "reader took over"
+    const arrow = path === "rating back button"
+    let returning = false
+    const errors = await phone(page, (url, request) => {
+      if (request.method() !== "GET") return
+      if (url.pathname === "/api/auth/me") return { json: { user: returning && other ? { ...member, id: "other-reader" } : member } }
+      if (url.pathname === "/api/companies/" + id) return { json: { company: { ...company, reviewCount: 21 } } }
+      if (url.pathname === "/api/companies/" + id + "/ratings") return { json: { mine: null, summary: { stars: 4.6, count: 4 } } }
+      if (url.pathname === "/api/companies/" + id + "/reviews") {
+        const cursor = url.searchParams.get("cursor")
+        cursors.push(cursor)
+        if (!cursor) {
+          if (returning && other) return { json: { reviews: [publicCompanyReview(31)], nextCursor: "different" } }
+          const reviews = Array.from({ length: 20 }, (_, i) => publicCompanyReview(i + 1))
+          if (returning) reviews[0].content = "上次离开之后，这条评价补充了新内容。".repeat(4)
+          return { json: { reviews, nextCursor: "next" } }
+        }
+        return { json: { nextCursor: null, reviews: [
+          publicCompanyReview(20), { ...publicCompanyReview(21), content: returning ? "更新后的最新正文" : "之前的正文" },
+        ] } }
+      }
+    })
+    const title = i => page.getByText("工作经历第 " + i + " 条", { exact: true })
+    await page.goto("/company/" + id)
+    await button(page, "加载更多评价").click()
+    await title(21).evaluate(element => element.scrollIntoView({ block: "center" }))
+    await expect(title(21)).toBeInViewport({ ratio: 0.95 })
+    const y = (await title(21).boundingBox()).y
+    await expect(page.getByText("之前的正文")).toHaveCount(1)
+    if (arrow) {
+      await button(page, "给公司打分").click()
+      await expect(button(page, "总体评分 3 星")).toBeVisible()
+    } else {
+      await tab(page, "我的").click()
+      await expect(page.getByText("我的打分", { exact: true })).toBeVisible()
+    }
+    returning = true
+    let release
+    if (manual) {
+      const paused = new Promise(resolve => { release = resolve })
+      await page.route("**/api/companies/*/reviews?cursor=next", async route => {
+        await paused
+        await route.fallback()
+      })
+    }
+    if (arrow) await button(page, "返回").click()
+    else await page.goBack()
+    if (other) {
+      await expect(title(31)).toBeVisible()
+      await expect(button(page, "加载更多评价")).toBeVisible()
+      await expect(title(21)).toHaveCount(0)
+      expect(cursors).toEqual([null, "next", null])
+    } else {
+      if (manual) {
+        await expect(title(1)).toBeVisible()
+        await page.mouse.move(150, 390)
+        await page.mouse.wheel(0, 360)
+        await expect(title(2)).toBeInViewport()
+        release()
+      }
+      await expect(page.getByText("更新后的最新正文")).toHaveCount(1)
+      await expect(title(20)).toHaveCount(1)
+      await expect(title(21)).toHaveCount(1)
+      await expect(button(page, "加载更多评价")).toHaveCount(0)
+      if (manual) {
+        await expect(title(2)).toBeInViewport()
+        await expect(title(21)).not.toBeInViewport()
+      } else if (!arrow) {
+        await expectRestoredPosition(title(21), y)
+      }
+      expect(cursors).toEqual([null, "next", null, "next"])
+    }
+    await expect(page.getByText("之前的正文")).toHaveCount(0)
+    const stored = await page.evaluate(() => JSON.stringify([history.state, localStorage, sessionStorage]))
+    expect(stored).not.toMatch(/之前的正文|更新后的最新正文|entry-21|other-reader/)
+    expect(errors).toEqual([])
+  })
+}

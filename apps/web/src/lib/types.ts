@@ -1,3 +1,4 @@
+import type { ReviewRelation } from "@sinan/shared"
 export type CompanyRiskLevel = "低" | "中" | "高"
 export type CompanyReviewStatus = "pending_review" | "reviewable" | "rejected"
 
@@ -89,7 +90,7 @@ export type Review = {
   id: string
   companyId: string
   role: string
-  relation: "在职员工" | "离职员工" | "面试者" | "实习生" | "外包 / 派遣"
+  relation: ReviewRelation
   tenure: string
   score: number
   title: string
@@ -99,7 +100,7 @@ export type Review = {
   commentCount: number
   shortComment: string
   jobCategory: string
-  employmentStatus: "在职员工" | "离职员工" | "面试者" | "实习生" | "外包 / 派遣"
+  employmentStatus: ReviewRelation
   trustLevel: number
   city: string
   comments: Array<{ id: string; author: string; content: string }>

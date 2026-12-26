@@ -1,3 +1,4 @@
+import { reviewRelation } from "@sinan/shared"
 import { useEffect, useMemo, useState } from "react"
 import { Alert, View, Text, StyleSheet, TouchableOpacity } from "react-native"
 import { Link, router } from "expo-router"
@@ -60,7 +61,7 @@ export function MobileReviewCard({
         content,
         title: review.summary || review.title,
         score: Number(review.directionScore) || 0,
-        employment: review.employmentStatus || "匿名贡献者",
+        employment: reviewRelation(review.employmentStatus, review.authorRole),
         role: review.jobTitle?.trim(),
         city: review.city?.trim(),
         createdAt: formatRemoteDate(review.createdAt),
@@ -131,8 +132,9 @@ export function MobileReviewCard({
         <View style={S.head}>
           <View style={{ flex: 1, minWidth: 0 }}>
             <Text style={S.meta}>
-              匿名评价者 · L{normalized.trustLevel} · {normalized.employment}
-              {normalized.verified ? " · 已验证员工" : ""}
+              匿名评价者 · L{normalized.trustLevel}
+              {normalized.employment && normalized.employment !== "未披露" ? " · " + normalized.employment : ""}
+              {normalized.verified ? " · 身份已核验" : ""}
             </Text>
             <Text style={S.title} numberOfLines={2}>{normalized.title}</Text>
           </View>
