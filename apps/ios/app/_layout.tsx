@@ -3,7 +3,7 @@ import { StatusBar } from "expo-status-bar"
 import { Building2, MessageCircle, UserRound } from "lucide-react-native"
 import { Pressable, StyleSheet, Text, View } from "react-native"
 import { useSafeAreaInsets } from "react-native-safe-area-context"
-import { COLORS } from "../theme"
+import { themed, useColors, AppearanceProvider, useAppearance } from "../components/Appearance"
 
 const destinations = [
   { href: "/", title: "社区", Icon: MessageCircle },
@@ -12,8 +12,11 @@ const destinations = [
 ] as const
 
 function MainTabs() {
+  const styles = useStyles()
+  const COLORS = useColors()
   const { bottom } = useSafeAreaInsets()
   const [root] = useSegments() as string[]
+  if (root === "login" || root === "register") return null
   const selected = !root || root === "community" || root === "index" ? "/"
     : ["me", "support", "login", "register"].includes(root) ? "/me" : "/search"
   return (
@@ -22,7 +25,7 @@ function MainTabs() {
         const active = selected === href
         const color = active ? COLORS.primaryForeground : COLORS.muted
         return <Pressable key={href} accessibilityRole="tab" accessibilityLabel={title}
-          accessibilityState={{ selected: active }} style={styles.item} onPress={() => router.navigate(href)}>
+          accessibilityState={{ selected: active }} style={styles.item} onPress={() => router.navigate(href === "/search" ? { pathname: href, params: { intent: "" } } : href)}>
           <View style={[styles.icon, active && styles.active]}><Icon size={21} color={color} /></View>
           <Text style={{ color, fontSize: 12, fontWeight: active ? "700" : "500" }}>{title}</Text>
         </Pressable>
@@ -32,6 +35,12 @@ function MainTabs() {
 }
 
 export default function RootLayout() {
+  return <AppearanceProvider><Navigation /></AppearanceProvider>
+}
+
+function Navigation() {
+  const { mode } = useAppearance()
+  const colors = useColors()
   const [root, , child, detail] = useSegments() as string[]
   if (process.env.EXPO_PUBLIC_LAUNCH_SCOPE_ONLY === "true" && (
     ["rankings", "salaries", "interviews", "jobs", "benefits", "company-portal"].includes(root) ||
@@ -39,8 +48,8 @@ export default function RootLayout() {
   )) return <Redirect href="/" />
 
   return <>
-    <StatusBar style="dark" />
-    <Tabs screenOptions={{ headerShown: false, tabBarHideOnKeyboard: true }} tabBar={() => <MainTabs />}>
+    <StatusBar style={mode === "dark" ? "light" : "dark"} />
+    <Tabs backBehavior="history" screenOptions={{ headerShown: false, tabBarHideOnKeyboard: true, sceneStyle: { backgroundColor: colors.bg } }} tabBar={() => <MainTabs />}>
       <Tabs.Screen name="index" options={{ title: "社区" }} />
       <Tabs.Screen name="search" options={{ title: "公司" }} />
       <Tabs.Screen name="me" options={{ title: "我的" }} />
@@ -48,9 +57,9 @@ export default function RootLayout() {
   </>
 }
 
-const styles = StyleSheet.create({
-  bar: { flexDirection: "row", backgroundColor: COLORS.surface, borderTopColor: COLORS.border, borderTopWidth: 1, paddingTop: 5 },
-  item: { flex: 1, minHeight: 48, alignItems: "center", justifyContent: "center", gap: 3 },
+const useStyles = themed(COLORS => StyleSheet.create({
+  bar: { flexDirection: "row", backgroundColor: COLORS.surface, borderTopColor: COLORS.border, borderTopWidth: StyleSheet.hairlineWidth, paddingTop: 5 },
+  item: { flex: 1, minHeight: 52, alignItems: "center", justifyContent: "center", gap: 3 },
   icon: { width: 48, height: 28, borderRadius: 16, justifyContent: "center", alignItems: "center" },
   active: { backgroundColor: COLORS.primarySoft },
-})
+}))

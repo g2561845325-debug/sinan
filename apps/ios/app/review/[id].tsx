@@ -3,7 +3,8 @@ import { ActivityIndicator, View, Text, StyleSheet, ScrollView, TouchableOpacity
 import { Link, router, useLocalSearchParams } from "expo-router"
 
 import { communityInsights, getCompany as getLocalCompany, getCompanyReviews as getLocalCompanyReviews, getReview as getLocalReview, type MobileReview } from "../../data"
-import { COLORS, RADIUS } from "../../theme"
+import { RADIUS } from "../../theme"
+import { themed, useColors } from "../../components/Appearance"
 import { AppFooter, IntelNav } from "../../components/AppShellBits"
 import { MobileDiscussionSection } from "../../components/MobileDiscussionSection"
 import { MobileReviewCard } from "../../components/MobileReviewCard"
@@ -16,6 +17,8 @@ import type { ReviewDiscussion } from "../../lib/storage"
 type ReviewCardData = MobileReview | ReviewListItem
 
 export default function ReviewScreen() {
+  const S = useStyles()
+  const COLORS = useColors()
   const { id, reviewId, companyId, focus } = useLocalSearchParams<{
     id: string
     reviewId?: string
@@ -205,27 +208,27 @@ export default function ReviewScreen() {
   )
 }
 
-const S = StyleSheet.create({
+const useStyles = themed(COLORS => StyleSheet.create({
   container: { flex: 1, backgroundColor: COLORS.bg },
   loader: { marginTop: 72 },
   errorWrap: { padding: 16 },
   errorCard: { padding: 20, gap: 14 },
   errorTitle: { fontSize: 15, lineHeight: 22, fontWeight: "800", color: COLORS.ink },
   content: { padding: 16, gap: 14 },
-  returnBar: { borderRadius: RADIUS["2xl"], backgroundColor: "rgba(247,248,242,0.9)", borderWidth: 1, borderColor: COLORS.borderSoft, padding: 12, gap: 4 },
+  returnBar: { borderRadius: RADIUS["2xl"], backgroundColor: COLORS.surface, borderWidth: 1, borderColor: COLORS.borderSoft, padding: 12, gap: 4 },
   returnText: { fontSize: 14, fontWeight: "800", color: COLORS.primaryDark },
   returnMeta: { fontSize: 12, color: COLORS.muted },
   vibeCard: { padding: 14 },
-  vibeText: { fontSize: 13, color: "#334155" },
+  vibeText: { fontSize: 13, color: COLORS.textSecondary },
   vibeStrong: { fontWeight: "800", color: COLORS.ink },
   helpCard: { padding: 14 },
-  helpText: { fontSize: 13, color: "#475569" },
-  helpStrong: { fontWeight: "800", color: "#0F172A" },
+  helpText: { fontSize: 13, color: COLORS.textSecondary },
+  helpStrong: { fontWeight: "800", color: COLORS.ink },
   navGrid: { gap: 10 },
   relatedCard: { padding: 16, gap: 12 },
   relatedTitle: { fontSize: 16, fontWeight: "800", color: COLORS.ink },
-  relatedItem: { borderRadius: RADIUS.lg, borderWidth: 1, borderColor: "#E2E8F0", padding: 12, backgroundColor: "#FFFFFF" },
-  relatedText: { fontSize: 14, fontWeight: "800", color: "#0F172A" },
-  relatedMeta: { marginTop: 4, fontSize: 12, color: "#64748B" },
-  safety: { fontSize: 12, lineHeight: 18, color: "#64748B" },
-})
+  relatedItem: { borderRadius: RADIUS.lg, borderWidth: 1, borderColor: COLORS.border, padding: 12, backgroundColor: COLORS.surface },
+  relatedText: { fontSize: 14, fontWeight: "800", color: COLORS.ink },
+  relatedMeta: { marginTop: 4, fontSize: 12, color: COLORS.muted },
+  safety: { fontSize: 12, lineHeight: 18, color: COLORS.muted },
+}))

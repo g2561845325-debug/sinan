@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from "react"
 import { ActivityIndicator, FlatList, Modal, Pressable, ScrollView, Text, TextInput, View } from "react-native"
-import { router, useFocusEffect } from "expo-router"
-import { ChevronDown, Search, Star } from "lucide-react-native"
+import { router, useFocusEffect, useLocalSearchParams } from "expo-router"
+import { ChevronDown, Search, Star, X } from "lucide-react-native"
+import { useColors } from "../components/Appearance"
 import { SolidTopbar } from "../components/SinanPrimitives"
-import { Action, S } from "../components/DirectoryUI"
+import { Action, useDirectoryStyles } from "../components/DirectoryUI"
 import { getDirectory, getLeaderboard, type DirectoryPage, type Leaderboard } from "../lib/api"
 
 const sorts = [["reviews","评价最多"], ["score","评分最高"], ["recent","最近收录"]]
@@ -16,6 +17,9 @@ const medals = [
 ]
 
 function Ranking({ onCollapse }: { onCollapse: (y: number) => void }) {
+  const S = useDirectoryStyles()
+  const colors = useColors()
+  const [retry, setRetry] = useState(0)
   const [data, setData] = useState<Leaderboard>()
   const [period, setPeriod] = useState<keyof Leaderboard>("year")
   const [expanded, setExpanded] = useState(false)
@@ -26,29 +30,29 @@ function Ranking({ onCollapse }: { onCollapse: (y: number) => void }) {
     getLeaderboard().then(board => { if (live) { setData(board); setError(false) } })
       .catch(() => { if (live) setError(true) })
     return () => { live = false }
-  }, []))
+  }, [retry]))
   const selected = data?.[period]
   const leaders = selected?.leaders ?? []
   const visible = expanded ? leaders : leaders.slice(0, 5)
 
   return <View onLayout={event => { top.current = event.nativeEvent.layout.y }}
     style={[S.card, { padding: 0, gap: 0, overflow: "hidden" }]}>
-    <View style={[S.row, { padding: 12, backgroundColor: "#edf6f0" }]}>
+    <View style={[S.row, { padding: 12, backgroundColor: colors.surfaceMuted }]}>
       <View style={{ flex: 1 }}>
         <Text style={S.name}>公司评分榜</Text>
-        <Text style={S.meta}>{selected?.label}{demo ? " · 示例数据" : ""}</Text>
+        {selected && <Text style={S.meta}>{selected.label}{demo ? " · 示例数据" : ""}</Text>}
       </View>
       {(["year","month"] as const).map(key => <Action key={key} label={key === "year" ? "年度" : "本月"}
         active={period === key} accessibilityState={{ selected: period === key }}
         onPress={() => { if (period !== key) { setPeriod(key); setExpanded(false) } }} />)}
     </View>
-    {error ? <Text style={[S.error, { padding: 12 }]}>暂时无法加载榜单</Text> :
-      !selected ? <ActivityIndicator style={{ padding: 12 }} /> :
+    {error ? <Action label="无法加载榜单，点击重试" onPress={() => { setError(false); setRetry(n => n + 1) }} /> :
+      !selected ? <ActivityIndicator color={colors.muted} style={{ padding: 12 }} /> :
       !leaders.length ? <Text style={[S.meta, { padding: 12 }]}>暂无达到 3 人打分的公司。</Text> : <>
         {visible.map((item, index) =>
           <Pressable key={item.id} accessibilityRole="link" onPress={() => router.push(`/company/${item.id}`)}
             accessibilityLabel={`第 ${index + 1} 名，${item.name}，${item.score.toFixed(1)} 分，${item.reviewCount} 份评分`}
-            style={[S.row, { minHeight: 52, marginHorizontal: 12, paddingVertical: 5, borderBottomWidth: 1, borderBottomColor: "#edf0ef" }]}>
+            style={[S.row, { minHeight: 52, marginHorizontal: 12, paddingVertical: 5, borderBottomWidth: 1, borderBottomColor: colors.borderSoft }]}>
             <Text style={[S.meta, { width: 22, textAlign: "center", lineHeight: 22, fontWeight: "700", borderRadius: 6, overflow: "hidden" }, medals[index]]}>
               {index + 1}
             </Text>
@@ -58,8 +62,8 @@ function Ranking({ onCollapse }: { onCollapse: (y: number) => void }) {
             </View>
             <View style={{ alignItems: "flex-end" }}>
               <View style={[S.row, { gap: 4 }]}>
-                <Star size={14} color="#096447" fill="#096447" />
-                <Text style={S.green}>{item.score.toFixed(1)}</Text>
+                <Star size={14} color={colors.primary} fill={colors.primary} />
+                <Text style={S.emphasis}>{item.score.toFixed(1)}</Text>
               </View>
               <Text style={S.meta}>{item.reviewCount} 份评分</Text>
             </View>
@@ -71,8 +75,8 @@ function Ranking({ onCollapse }: { onCollapse: (y: number) => void }) {
               if (expanded) onCollapse(top.current)
               setExpanded(!expanded)
             }}>
-            <Text style={S.green}>{expanded ? "收起榜单" : `查看前 ${leaders.length} 名`}</Text>
-            <ChevronDown size={16} color="#096447" style={{ transform: [{ rotate: expanded ? "180deg" : "0deg" }] }} />
+            <Text style={S.emphasis}>{expanded ? "收起榜单" : `查看前 ${leaders.length} 名`}</Text>
+            <ChevronDown size={16} color={colors.primary} style={{ transform: [{ rotate: expanded ? "180deg" : "0deg" }] }} />
           </Pressable>}
         </View>
       </>}
@@ -80,7 +84,11 @@ function Ranking({ onCollapse }: { onCollapse: (y: number) => void }) {
 }
 
 export default function DirectoryScreen() {
-  const [picking, setPicking] = useState(false)
+  const S = useDirectoryStyles()
+  const colors = useColors()
+  const { intent } = useLocalSearchParams<{ intent?: string }>()
+  const picking = intent === "rate" || intent === "post"
+  const posting = intent === "post"
   const [query, setQuery] = useState("")
   const [term, setTerm] = useState("")
   const [city, setCity] = useState("")
@@ -94,6 +102,9 @@ export default function DirectoryScreen() {
   const input = useRef<TextInput>(null)
   const scroll = useRef<ScrollView>(null)
 
+  useFocusEffect(useCallback(() => {
+    if (picking) scroll.current?.scrollTo({ y: 0, animated: false })
+  }, [picking]))
   useEffect(() => {
     const timer = setTimeout(() => { setTerm(query.trim()); setPage(1) }, 240)
     return () => clearTimeout(timer)
@@ -116,20 +127,20 @@ export default function DirectoryScreen() {
   return <View style={S.screen}>
     <SolidTopbar title="在场" />
     <ScrollView ref={scroll} keyboardShouldPersistTaps="handled" contentContainerStyle={S.body}>
-      <View style={S.row}><Text style={S.title}>{picking ? "选择公司" : "公司库"}</Text>
+      <View style={S.row}><Text style={S.title}>{posting ? "选择社区" : picking ? "选择公司" : "公司库"}</Text>
         <Action label={picking ? "返回公司库" : "★ 给我的公司打分"} active={!picking} onPress={() => {
           if (picking) input.current?.blur()
           else input.current?.focus()
-          setPicking(!picking)
+          router.setParams({ intent: picking ? "" : "rate" })
         }} />
       </View>
-      {picking && <Text style={S.meta}>请选择你工作过的公司。打分后仍可修改，每家公司只计一票。</Text>}
-      <View style={[S.panel, { padding: 10 }]}>
+      {picking && <Text style={S.meta}>{posting ? "选择要发帖的公司，讨论会发布在这家公司的社区里。" : "选择你工作过的公司。打分后仍可修改，每家公司只计一票。"}</Text>}
+      <View style={{ gap: 10 }}>
         <View style={[S.row, S.input]}>
-          <Search size={17} color="#61726d" />
+          <Search size={17} color={colors.muted} />
           <TextInput ref={input} maxLength={80} accessibilityLabel="搜索公司" placeholder="搜索公司、品牌或股票代码"
-            style={{ flex: 1, fontSize: 16 }} value={query} onChangeText={setQuery} returnKeyType="search" />
-          {!!query && <Pressable onPress={() => setQuery("")} hitSlop={8} accessibilityLabel="清空搜索"><Text style={S.text}>×</Text></Pressable>}
+            placeholderTextColor={colors.muted} style={{ flex: 1, fontSize: 16, color: colors.ink, minWidth: 0 }} value={query} onChangeText={setQuery} returnKeyType="search" />
+          {!!query && <Pressable onPress={() => setQuery("")} hitSlop={10} accessibilityRole="button" accessibilityLabel="清空搜索"><X color={colors.muted} size={20} /></Pressable>}
         </View>
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 4 }}>
           <Action label={(city || "地区") + " ▾"} onPress={() => setChooseCity(true)} />
@@ -142,23 +153,31 @@ export default function DirectoryScreen() {
         <Text style={S.name}>{query || city ? "筛选结果" : "全部公司"}</Text>
         {!busy && !error && <Text style={S.meta}>{result?.total.toLocaleString()} 家</Text>}
       </View>
-      {busy || term !== query.trim() ? <ActivityIndicator /> : error ? <Action label="加载失败，点击重试" onPress={() => setRetry(n => n + 1)} /> :
+      {busy || term !== query.trim() ? <ActivityIndicator color={colors.muted} /> : error ? <Action label="加载失败，点击重试" onPress={() => setRetry(n => n + 1)} /> :
         result?.companies.map(company => {
           const name = company.shortName || company.name
+          const community = () => router.push({ pathname: "/community", params: { companyId: company.id, name, compose: posting ? "1" : "0" } })
+          const rate = () => router.push(`/company/${company.id}/ratings`)
           return <View key={company.id} style={S.card}>
-            <Pressable accessibilityRole="link" onPress={() => router.push(picking ? `/company/${company.id}/ratings` : `/company/${company.id}`)} style={{ gap: 6 }}>
+            <Pressable accessibilityRole="link" onPress={posting ? community : picking ? rate : () => router.push(`/company/${company.id}`)} style={{ gap: 6 }}>
               <View style={S.row}>
                 <Text style={[S.name, { flex: 1 }]}>{name}</Text>
-                <Text style={S.green}>{company.employeeStars == null ? "暂无评分" : "★ " + company.employeeStars.toFixed(1)}</Text>
+                <Text style={S.emphasis}>{company.employeeStars == null ? "暂无评分" : "★ " + company.employeeStars.toFixed(1)}</Text>
               </View>
               <Text style={S.meta}>{company.industry} · {company.city} · {company.ratingCount ?? 0} 份评分{demo && !!company.ratingCount ? "（含示例）" : ""}</Text>
               {!!company.description && <Text style={S.text} numberOfLines={2}>{company.description}</Text>}
             </Pressable>
-            <Action label="给公司打分" accessibilityLabel={`给${name}打分`} onPress={() => router.push(`/company/${company.id}/ratings`)} />
+            <View style={S.row}>
+              {intent !== "rate" && <Action wide label={posting ? "在这里发帖" : "公司社区"} accessibilityLabel={name + (posting ? "发帖" : "社区")} onPress={community} />}
+              {!posting && <Action wide active={picking} label="给公司打分" accessibilityLabel={`给${name}打分`} onPress={rate} />}
+            </View>
           </View>
         })}
-      {!busy && !error && !result?.total && <Text style={S.meta}>没有找到公司，请更换关键词或地区。</Text>}
-      {!busy && !error && <View style={S.row}>
+      {!busy && !error && !result?.total && <View style={S.panel}>
+        <Text style={S.meta}>没有找到公司，请更换关键词或地区。</Text>
+        <Action label="重置筛选" onPress={() => { setQuery(""); setCity(""); setPage(1); setSort("reviews") }} />
+      </View>}
+      {!busy && !error && !!result?.total && <View style={S.row}>
         <Action label="上一页" disabled={page === 1} onPress={() => changePage(page - 1)} />
         <Text style={S.meta}>第 {page} 页</Text>
         <Action label="下一页" disabled={!result?.nextPage} onPress={() => changePage(page + 1)} />
@@ -166,9 +185,9 @@ export default function DirectoryScreen() {
     </ScrollView>
     <Modal visible={chooseCity} animationType="slide" presentationStyle="pageSheet" onRequestClose={() => setChooseCity(false)}>
       <SolidTopbar title="选择地区" right={<Action label="关闭" onPress={() => setChooseCity(false)} />} />
-      <FlatList data={["", ...(result?.cities ?? [])]} keyExtractor={value => value}
+      <FlatList style={S.screen} data={["", ...(result?.cities ?? [])]} keyExtractor={value => value}
         renderItem={({ item }) => <Pressable style={{ padding: 16 }} onPress={() => { setCity(item); setPage(1); setChooseCity(false) }}>
-          <Text style={item === city ? S.green : S.text}>{item || "全部地区"}</Text>
+          <Text style={item === city ? S.emphasis : S.text}>{item || "全部地区"}</Text>
         </Pressable>} />
     </Modal>
   </View>

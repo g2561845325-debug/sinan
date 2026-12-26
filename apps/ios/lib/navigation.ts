@@ -6,5 +6,12 @@ export function getSafeAppPath(
   if (!candidate || !candidate.startsWith("/") || candidate.startsWith("//")) {
     return fallback
   }
-  return candidate
+  try {
+    const base = "https://sinan.local"
+    const target = new URL(candidate, base)
+    if (target.origin !== base || target.pathname.startsWith("//")) return fallback
+    return target.pathname + target.search + target.hash
+  } catch {
+    return fallback
+  }
 }

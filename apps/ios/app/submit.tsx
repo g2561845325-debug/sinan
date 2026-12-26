@@ -3,7 +3,8 @@ import { ActivityIndicator, ScrollView, StyleSheet, Text, TouchableOpacity, View
 import { router, useLocalSearchParams } from "expo-router"
 import { CheckCircle2, Shield, Sparkles, X } from "lucide-react-native"
 
-import { COLORS, RADIUS, SHADOWS } from "../theme"
+import { RADIUS, SHADOWS } from "../theme"
+import { themed, useColors } from "../components/Appearance"
 import { getCompany, getSession, searchCompanies, submitReview, type CompanyListItem } from "../lib/api"
 import { SolidButton } from "../components/SolidButton"
 import { SolidCard } from "../components/SolidCard"
@@ -110,6 +111,8 @@ function buildSubmitPath(params: SubmitRouteParams): string {
 }
 
 export default function SubmitScreen() {
+  const S = useStyles()
+  const COLORS = useColors()
   const params = useLocalSearchParams<SubmitRouteParams>()
   const [authState, setAuthState] = useState<"checking" | "authenticated" | "unauthenticated">("checking")
   const nextPath = buildSubmitPath(params)
@@ -141,6 +144,8 @@ export default function SubmitScreen() {
 }
 
 function SubmitFormScreen() {
+  const S = useStyles()
+  const COLORS = useColors()
   const params = useLocalSearchParams<SubmitRouteParams>()
   const addCompanyMode = params.mode === "add-company"
   const initialQuery = params.name ?? params.companyName ?? ""
@@ -353,7 +358,7 @@ function SubmitFormScreen() {
                 testID={`submit-step-${entry.key}`}
               >
                 {isDone ? (
-                  <CheckCircle2 size={12} color="#FFFFFF" />
+                  <CheckCircle2 size={12} color={COLORS.primaryForeground} />
                 ) : (
                   <Text style={[S.stepPillIndex, isCurrent && S.stepPillIndexCurrent]}>
                     {index + 1}
@@ -490,6 +495,7 @@ function CompanyStep(props: {
   relation: RelationValue
   setRelation: (value: RelationValue) => void
 }) {
+  const S = useStyles()
   function saveNewCompany() {
     // Company creation requires the fuller Web verification form. Keeping
     // this explicit prevents a local-only company from producing a fake id.
@@ -515,7 +521,7 @@ function CompanyStep(props: {
             <SolidButton
               key={company.id}
               title={`${company.name} · ${company.industry} · ${company.city}`}
-              variant={props.selectedCompany?.id === company.id ? "dark" : "secondary"}
+              variant={props.selectedCompany?.id === company.id ? "primary" : "secondary"}
               size="sm"
               onPress={() => props.onSelectCompany(company)}
               style={S.fullButton}
@@ -594,7 +600,7 @@ function CompanyStep(props: {
           <SolidButton
             key={item}
             title={item}
-            variant={props.relation === item ? "dark" : "secondary"}
+            variant={props.relation === item ? "primary" : "secondary"}
             size="sm"
             onPress={() => props.setRelation(item)}
             testID={`submit-relation-${item}`}
@@ -616,6 +622,7 @@ function ScoresStep(props: {
   salaryRange: string
   setSalaryRange: (value: string) => void
 }) {
+  const S = useStyles()
   return (
     <View style={S.stepBody}>
       <ScoreSelector
@@ -654,6 +661,7 @@ function ScoreSelector(props: {
   onChange: (value: number) => void
   testID?: string
 }) {
+  const S = useStyles()
   return (
     <View style={S.scoreBlock}>
       <View>
@@ -683,6 +691,7 @@ function DimensionRow(props: {
   value: number
   onChange: (value: number) => void
 }) {
+  const S = useStyles()
   return (
     <View style={S.dimensionRow}>
       <View style={S.dimensionHead}>
@@ -713,6 +722,7 @@ function DimensionRow(props: {
 // ── Step 3: short comment ────────────────────────────────────────────────
 
 function ShortCommentStep(props: { value: string; onChange: (value: string) => void }) {
+  const S = useStyles()
   return (
     <View style={S.stepBody}>
       <Text style={S.label}>一句话告诉后来者 *</Text>
@@ -735,6 +745,7 @@ function ShortCommentStep(props: { value: string; onChange: (value: string) => v
 // ── Step 4: full content ─────────────────────────────────────────────────
 
 function ContentStep(props: { value: string; onChange: (value: string) => void }) {
+  const S = useStyles()
   return (
     <View style={S.stepBody}>
       <Text style={S.label}>真实体验 *</Text>
@@ -763,6 +774,7 @@ function TagsStep(props: {
   salaryRange: string
   onSalaryChange: (value: string) => void
 }) {
+  const S = useStyles()
   return (
     <View style={S.stepBody}>
       <Text style={S.label}>印象标签(多选,可跳)</Text>
@@ -814,6 +826,7 @@ function ReviewStep(props: {
   safetyItems: boolean[]
   onToggleSafetyItem: (index: number, value: boolean) => void
 }) {
+  const S = useStyles()
   return (
     <View style={S.stepBody}>
       <Text style={S.label}>提交前确认</Text>
@@ -868,6 +881,7 @@ function ReviewStep(props: {
 }
 
 function SummaryRow({ label, value }: { label: string; value: string }) {
+  const S = useStyles()
   return (
     <View style={S.summaryRow}>
       <Text style={S.summaryLabel}>{label}</Text>
@@ -878,7 +892,7 @@ function SummaryRow({ label, value }: { label: string; value: string }) {
   )
 }
 
-const S = StyleSheet.create({
+const useStyles = themed(COLORS => StyleSheet.create({
   container: { flex: 1, backgroundColor: COLORS.bg },
   authGate: { flex: 1, alignItems: "center", justifyContent: "center", gap: 12, backgroundColor: COLORS.bg },
   authGateText: { fontSize: 13, color: COLORS.muted },
@@ -916,12 +930,12 @@ const S = StyleSheet.create({
     borderWidth: 1,
     borderColor: COLORS.border,
   },
-  stepPillCurrent: { backgroundColor: COLORS.dark, borderColor: COLORS.dark },
+  stepPillCurrent: { backgroundColor: COLORS.primary, borderColor: COLORS.dark },
   stepPillDone: { backgroundColor: COLORS.primarySoft, borderColor: COLORS.primarySoft },
   stepPillIndex: { fontSize: 11, fontWeight: "900", color: COLORS.muted, minWidth: 12, textAlign: "center" },
-  stepPillIndexCurrent: { color: "#FFFFFF" },
+  stepPillIndexCurrent: { color: COLORS.onPrimary },
   stepPillLabel: { fontSize: 12, fontWeight: "800", color: COLORS.inkSoft },
-  stepPillLabelCurrent: { color: "#FFFFFF" },
+  stepPillLabelCurrent: { color: COLORS.onPrimary },
   stepPillLabelDone: { color: COLORS.primaryForeground },
   formCard: { margin: 16, marginTop: 8, padding: 16 },
   stepBody: { gap: 12 },
@@ -956,9 +970,9 @@ const S = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
-  scoreButtonActive: { backgroundColor: COLORS.dark, borderColor: COLORS.dark },
+  scoreButtonActive: { backgroundColor: COLORS.primary, borderColor: COLORS.dark },
   scoreButtonText: { fontSize: 14, fontWeight: "800", color: COLORS.ink },
-  scoreButtonTextActive: { color: "#FFFFFF" },
+  scoreButtonTextActive: { color: COLORS.onPrimary },
   dimensionGrid: { gap: 12 },
   dimensionRow: { gap: 6 },
   dimensionHead: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
@@ -975,7 +989,7 @@ const S = StyleSheet.create({
     justifyContent: "center",
   },
   dimensionTickActive: { backgroundColor: COLORS.primary },
-  dimensionTickInner: { width: 6, height: 6, borderRadius: 3, backgroundColor: "#FFFFFF" },
+  dimensionTickInner: { width: 6, height: 6, borderRadius: 3, backgroundColor: COLORS.onPrimary },
   tagGrid: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
   tagChip: {
     paddingHorizontal: 12,
@@ -987,7 +1001,7 @@ const S = StyleSheet.create({
   },
   tagChipActive: { backgroundColor: COLORS.primary, borderColor: COLORS.primary },
   tagChipText: { fontSize: 12, color: COLORS.inkSoft, fontWeight: "700" },
-  tagChipTextActive: { color: "#FFFFFF" },
+  tagChipTextActive: { color: COLORS.onPrimary },
   summaryCard: {
     backgroundColor: COLORS.surfaceMuted,
     borderRadius: RADIUS.lg,
@@ -1020,7 +1034,7 @@ const S = StyleSheet.create({
     backgroundColor: COLORS.surface,
   },
   checkboxActive: { backgroundColor: COLORS.primary, borderColor: COLORS.primary },
-  checkboxText: { color: "#FFFFFF", fontWeight: "900", fontSize: 13 },
+  checkboxText: { color: COLORS.onPrimary, fontWeight: "900", fontSize: 13 },
   safetyFinal: {
     flexDirection: "row",
     alignItems: "center",
@@ -1051,4 +1065,4 @@ const S = StyleSheet.create({
   successActions: { gap: 10, marginTop: 18 },
   verifyCard: { padding: 16, marginTop: 16 },
   verifyHead: { flexDirection: "row", alignItems: "center", gap: 6 },
-})
+}))

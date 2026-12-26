@@ -1,7 +1,9 @@
-import { useState } from "react"
+import { BrandMark } from "../components/BrandMark"
+import { useSafeAreaInsets } from "react-native-safe-area-context"
+import { useCallback, useState } from "react"
 import { ScrollView, StyleSheet, Text, View } from "react-native"
-import { Link, router, useLocalSearchParams } from "expo-router"
-import { COLORS } from "../theme"
+import { Link, router, useFocusEffect, useLocalSearchParams } from "expo-router"
+import { themed } from "../components/Appearance"
 import { SolidButton } from "../components/SolidButton"
 import { AppFooter } from "../components/AppShellBits"
 import { SolidCard } from "../components/SolidCard"
@@ -13,6 +15,8 @@ const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 const PHONE_RE = /^1[3-9]\d{9}$/
 
 export default function LoginScreen() {
+  const S = useStyles()
+  const insets = useSafeAreaInsets()
   const params = useLocalSearchParams<{ next?: string | string[] }>()
   const nextPath = getSafeAppPath(params.next)
   const [mode, setMode] = useState<"email" | "phone">("email")
@@ -21,6 +25,11 @@ export default function LoginScreen() {
   const [password, setPassword] = useState("")
   const [error, setError] = useState("")
   const [submitting, setSubmitting] = useState(false)
+
+  useFocusEffect(useCallback(() => () => {
+    setPassword("")
+    setError("")
+  }, []))
 
   async function submit() {
     setError("")
@@ -51,14 +60,16 @@ export default function LoginScreen() {
   }
 
   return (
-    <ScrollView style={S.container} contentContainerStyle={S.content}>
+    <ScrollView style={S.container} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets contentContainerStyle={[S.content, { paddingTop: Math.max(insets.top + 16, 32), paddingBottom: insets.bottom + 32 }]}>
+      <SolidButton title="‹ 返回" variant="ghost" size="sm" style={{ alignSelf: "flex-start", minHeight: 44 }}
+        onPress={() => router.canGoBack() ? router.back() : router.replace("/")} />
       <SolidCard variant="elevated" style={S.card}>
         <View style={S.brand}>
           <View style={S.brandMark}>
-            <Text style={S.brandText}>Z</Text>
+            <BrandMark size={42} />
           </View>
           <Text style={S.title}>登录在场</Text>
-          <Text style={S.subtitle}>入职前，先看清方向</Text>
+          <Text style={S.subtitle}>{nextPath.endsWith("/ratings") ? "登录后继续给公司打分" : nextPath.includes("compose=1") ? "登录后继续发帖" : nextPath.includes("replyTo=") ? "登录后继续回复" : nextPath === "/me" ? "登录后查看你的打分和帖子" : "选工作，先听在场的人"}</Text>
         </View>
 
         <View style={S.segment}>
@@ -69,16 +80,16 @@ export default function LoginScreen() {
         <View style={S.form}>
           {mode === "email" ? (
             <Field label="邮箱">
-              <SolidInput value={email} onChangeText={setEmail} placeholder="name@company.com" keyboardType="email-address" autoCapitalize="none" />
+              <SolidInput accessibilityLabel="邮箱" value={email} onChangeText={setEmail} placeholder="name@example.com" keyboardType="email-address" autoCapitalize="none" />
             </Field>
           ) : (
             <Field label="手机号">
-              <SolidInput value={phone} onChangeText={setPhone} placeholder="13800138000" keyboardType="phone-pad" maxLength={11} />
+              <SolidInput accessibilityLabel="手机号" value={phone} onChangeText={setPhone} placeholder="13800138000" keyboardType="phone-pad" maxLength={11} />
             </Field>
           )}
 
           <Field label="密码">
-            <SolidInput value={password} onChangeText={setPassword} placeholder="至少 8 位字符" secureTextEntry />
+            <SolidInput accessibilityLabel="密码" value={password} onChangeText={setPassword} placeholder="至少 8 位字符" secureTextEntry />
           </Field>
 
           {error ? (
@@ -92,7 +103,7 @@ export default function LoginScreen() {
 
         <View style={S.switchLine}>
           <Text style={S.switchText}>还没有账号？</Text>
-          <Link href={{ pathname: "/register", params: { next: nextPath } }} asChild>
+          <Link replace href={{ pathname: "/register", params: { next: nextPath } }} asChild>
             <SolidButton title="注册" variant="ghost" size="sm" />
           </Link>
         </View>
@@ -103,6 +114,7 @@ export default function LoginScreen() {
 }
 
 function Field({ label, children }: { label: string; children: React.ReactNode }) {
+  const S = useStyles()
   return (
     <View style={S.field}>
       <Text style={S.label}>{label}</Text>
@@ -111,9 +123,9 @@ function Field({ label, children }: { label: string; children: React.ReactNode }
   )
 }
 
-const S = StyleSheet.create({
+const useStyles = themed(COLORS => StyleSheet.create({
   container: { flex: 1, backgroundColor: COLORS.bg },
-  content: { flexGrow: 1, justifyContent: "center", padding: 20, paddingBottom: 96 },
+  content: { width: "100%", maxWidth: 510, alignSelf: "center", flexGrow: 1, justifyContent: "center", padding: 20, paddingBottom: 96 },
   card: { padding: 28 },
   brand: { alignItems: "center", gap: 8, marginBottom: 26 },
   brandMark: {
@@ -136,4 +148,4 @@ const S = StyleSheet.create({
   errorText: { fontSize: 13, color: COLORS.danger, fontWeight: "700" },
   switchLine: { flexDirection: "row", alignItems: "center", justifyContent: "center", marginTop: 20, gap: 4 },
   switchText: { fontSize: 13, color: COLORS.muted },
-})
+}))

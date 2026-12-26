@@ -3,7 +3,7 @@ import { Alert, TouchableOpacity, Text, StyleSheet } from "react-native"
 import { ShieldOff } from "lucide-react-native"
 
 import { ApiError, blockReviewAuthor } from "../lib/api"
-import { COLORS } from "../theme"
+import { themed, useColors } from "./Appearance"
 
 export function MobileBlockAuthorButton({
   reviewId,
@@ -14,6 +14,8 @@ export function MobileBlockAuthorButton({
   onBlocked?: () => void
   onAuthRequired?: () => void
 }) {
+  const S = useStyles()
+  const COLORS = useColors()
   const [busy, setBusy] = useState(false)
 
   function confirmBlock() {
@@ -61,7 +63,7 @@ export function MobileBlockAuthorButton({
   )
 }
 
-const S = StyleSheet.create({
+const useStyles = themed(COLORS => StyleSheet.create({
   button: {
     minHeight: 44,
     paddingHorizontal: 12,
@@ -73,4 +75,4 @@ const S = StyleSheet.create({
     gap: 6,
   },
   text: { fontSize: 12, fontWeight: "700", color: COLORS.muted },
-})
+}))

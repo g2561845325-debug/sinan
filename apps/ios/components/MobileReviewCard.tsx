@@ -4,7 +4,7 @@ import { Link, router } from "expo-router"
 
 import { MobileReview } from "../data"
 import { ApiError, ReviewListItem, setReviewUseful } from "../lib/api"
-import { COLORS } from "../theme"
+import { themed } from "./Appearance"
 import { isReviewUsefulAsync, toggleReviewUsefulAsync } from "../lib/storage"
 import { SolidButton } from "./SolidButton"
 import { SolidCard } from "./SolidCard"
@@ -46,6 +46,7 @@ export function MobileReviewCard({
   onBlocked?: () => void
   onAuthRequired?: () => void
 }) {
+  const S = useStyles()
   const remote = isRemoteReview(review)
   const [liked, setLiked] = useState(remote ? Boolean(review.isUsefulByCurrentUser) : false)
   const [likeCount, setLikeCount] = useState(review.usefulCount)
@@ -196,15 +197,15 @@ export function MobileReviewCard({
   )
 }
 
-const S = StyleSheet.create({
+const useStyles = themed(COLORS => StyleSheet.create({
   card: { padding: 18 },
   inner: { gap: 13 },
   head: { flexDirection: "row", alignItems: "flex-start", gap: 12 },
   meta: { fontSize: 12, color: COLORS.muted, lineHeight: 18 },
   title: { marginTop: 4, fontSize: 16, fontWeight: "800", lineHeight: 22, color: COLORS.ink },
-  content: { fontSize: 14, lineHeight: 24, color: "#334155" },
+  content: { fontSize: 14, lineHeight: 24, color: COLORS.textSecondary },
   linkText: { fontSize: 13, fontWeight: "800", color: COLORS.primaryDark },
   tags: { flexDirection: "row", flexWrap: "wrap", gap: 7 },
   footMeta: { fontSize: 12, color: COLORS.muted },
   actions: { flexDirection: "row", flexWrap: "wrap", gap: 10 },
-})
+}))

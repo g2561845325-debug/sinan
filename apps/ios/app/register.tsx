@@ -1,21 +1,41 @@
-import { useEffect, useState } from "react"
+import { BrandMark } from "../components/BrandMark"
+import { useSafeAreaInsets } from "react-native-safe-area-context"
+import { useCallback, useEffect, useState } from "react"
 import { Linking, ScrollView, StyleSheet, Text, View } from "react-native"
-import { Link, router, useLocalSearchParams } from "expo-router"
-import { COLORS } from "../theme"
+import { Link, router, useFocusEffect, useLocalSearchParams } from "expo-router"
+import { themed } from "../components/Appearance"
 import { SolidButton } from "../components/SolidButton"
 import { AppFooter } from "../components/AppShellBits"
 import { SolidCard } from "../components/SolidCard"
 import { SolidInput } from "../components/SolidInput"
-import { getWebUrl, register, requestRegistrationCode } from "../lib/api"
+import { getWebUrl, register, requestRegistrationCode, registrationConfig, type RegistrationConfig } from "../lib/api"
 import { getSafeAppPath } from "../lib/navigation"
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 
 export default function RegisterScreen() {
+  const S = useStyles()
+  const insets = useSafeAreaInsets()
   const params = useLocalSearchParams<{ next?: string | string[] }>()
   const nextPath = getSafeAppPath(params.next)
   const [email, setEmail] = useState("")
   const [verificationCode, setVerificationCode] = useState("")
+  const [config, setConfig] = useState<RegistrationConfig | null>()
+  const [retry, setRetry] = useState(0)
+  useFocusEffect(useCallback(() => {
+    let live = true
+    setConfig(undefined)
+    registrationConfig().then(value => { if (live) setConfig(value) }).catch(() => { if (live) setConfig(null) })
+    return () => {
+      live = false
+      setPassword("")
+      setConfirmPassword("")
+      setVerificationCode("")
+      setNotice("")
+      setError("")
+    }
+  }, [retry]))
+
   const [sending, setSending] = useState(false)
   const [cooldown, setCooldown] = useState(0)
   const [notice, setNotice] = useState("")
@@ -35,11 +55,11 @@ export default function RegisterScreen() {
     setError("")
     setNotice("")
     if (!EMAIL_RE.test(email.trim())) { setError("请输入有效邮箱"); return }
-    if (!inviteCode.trim()) { setError("请输入邀请码"); return }
+    if (config?.inviteRequired && !inviteCode.trim()) { setError("请输入邀请码"); return }
     setSending(true)
     try {
-      await requestRegistrationCode(email.trim().toLowerCase(), inviteCode.trim().toUpperCase())
-      setCooldown(60)
+      const result = await requestRegistrationCode(email.trim().toLowerCase(), config?.inviteRequired ? inviteCode.trim().toUpperCase() : undefined)
+      setCooldown(result.retryAfter || 60)
       setNotice("验证码已发送，请查看邮箱")
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "发送失败，请稍后重试")
@@ -64,7 +84,7 @@ export default function RegisterScreen() {
       setError("两次密码输入不一致")
       return
     }
-    if (!inviteCode.trim()) {
+    if (config?.inviteRequired && !inviteCode.trim()) {
       setError("请输入邀请码")
       return
     }
@@ -74,7 +94,7 @@ export default function RegisterScreen() {
         email: email.trim().toLowerCase(),
         verificationCode,
         password,
-        inviteCode: inviteCode.trim().toUpperCase(),
+        inviteCode: config?.inviteRequired ? inviteCode.trim().toUpperCase() : undefined,
       })
       router.replace(nextPath as never)
     } catch (cause) {
@@ -85,38 +105,45 @@ export default function RegisterScreen() {
   }
 
   return (
-    <ScrollView style={S.container} contentContainerStyle={S.content}>
+    <ScrollView style={S.container} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets contentContainerStyle={[S.content, { paddingTop: Math.max(insets.top + 16, 32), paddingBottom: insets.bottom + 32 }]}>
+      <SolidButton title="‹ 返回" variant="ghost" size="sm" style={{ alignSelf: "flex-start", minHeight: 44 }}
+        onPress={() => router.canGoBack() ? router.back() : router.replace("/")} />
       <SolidCard variant="elevated" style={S.card}>
         <View style={S.brand}>
           <View style={S.brandMark}>
-            <Text style={S.brandText}>Z</Text>
+            <BrandMark size={42} />
           </View>
           <Text style={S.title}>注册在场</Text>
         </View>
 
-        <View style={S.form}>
+        {config === undefined ? <Text style={S.switchText}>正在检查注册服务…</Text> : !config?.emailDeliveryAvailable ?
+          <View style={S.form}>
+            <Text accessibilityRole="alert" style={S.switchText}>{config ? "暂时无法发送邮箱验证码，请稍后再试。你可以登录已有账号，或继续浏览。" : "无法读取注册设置，请检查网络并重试。"}</Text>
+            <SolidButton title="重新检查" variant="secondary" onPress={() => setRetry(n => n + 1)} />
+          </View> : <View style={S.form}>
           <Field label="邮箱">
-            <SolidInput value={email} editable={!sending && !submitting}
+            <SolidInput accessibilityLabel="邮箱" value={email} editable={!sending && !submitting}
               onChangeText={(value) => { setEmail(value); setVerificationCode(""); setNotice("") }}
               placeholder="name@example.com" keyboardType="email-address" autoCapitalize="none" />
           </Field>
+          {config.inviteRequired && <Field label="邀请码">
+            <SolidInput accessibilityLabel="邀请码" value={inviteCode} editable={!sending && !submitting}
+              onChangeText={value => { setInviteCode(value); setVerificationCode(""); setNotice("") }}
+              placeholder="8 位邀请码" autoCapitalize="characters" maxLength={8} />
+          </Field>}
           <Field label="邮箱验证码">
-            <SolidInput value={verificationCode} onChangeText={(value) => setVerificationCode(value.replace(/\D/g, "").slice(0, 6))}
+            <SolidInput accessibilityLabel="邮箱验证码" value={verificationCode} onChangeText={(value) => setVerificationCode(value.replace(/\D/g, "").slice(0, 6))}
               placeholder="6 位数字" keyboardType="number-pad" textContentType="oneTimeCode" maxLength={6} />
             <SolidButton title={sending ? "发送中…" : cooldown ? `${cooldown} 秒后重发` : "获取验证码"}
               variant="secondary" disabled={sending || submitting || cooldown > 0} onPress={() => void sendCode()} />
           </Field>
 
           <Field label="密码">
-            <SolidInput value={password} onChangeText={setPassword} placeholder="至少 8 位字符" secureTextEntry />
+            <SolidInput accessibilityLabel="密码" value={password} onChangeText={setPassword} placeholder="至少 8 位字符" secureTextEntry />
           </Field>
           <Field label="确认密码">
-            <SolidInput value={confirmPassword} onChangeText={setConfirmPassword} placeholder="再次输入密码" secureTextEntry />
+            <SolidInput accessibilityLabel="确认密码" value={confirmPassword} onChangeText={setConfirmPassword} placeholder="再次输入密码" secureTextEntry />
           </Field>
-          <Field label="邀请码">
-            <SolidInput value={inviteCode} onChangeText={setInviteCode} placeholder="8 位邀请码" autoCapitalize="characters" maxLength={8} />
-          </Field>
-
           {error ? (
             <View style={S.errorBox}>
               <Text style={S.errorText}>{error}</Text>
@@ -134,13 +161,13 @@ export default function RegisterScreen() {
             </Text>
           </View>
 
-          <SolidButton title={submitting ? "注册中..." : "注册"} size="lg" disabled={submitting} onPress={() => void submit()} />
-        </View>
+          <SolidButton title={submitting ? "注册中..." : "注册"} size="lg" disabled={submitting || sending} onPress={() => void submit()} />
+        </View>}
 
         <View style={S.switchLine}>
-          <Text style={S.switchText}>已有账号？</Text>
-          <Link href={{ pathname: "/login", params: { next: nextPath } }} asChild>
-            <SolidButton title="登录" variant="ghost" size="sm" />
+          {!!config?.emailDeliveryAvailable && <Text style={S.switchText}>已有账号？</Text>}
+          <Link replace href={{ pathname: "/login", params: { next: nextPath } }} asChild>
+            <SolidButton title={config?.emailDeliveryAvailable ? "登录" : "登录已有账号"} variant={config?.emailDeliveryAvailable ? "ghost" : "primary"} size="md" />
           </Link>
         </View>
       </SolidCard>
@@ -150,6 +177,7 @@ export default function RegisterScreen() {
 }
 
 function Field({ label, children }: { label: string; children: React.ReactNode }) {
+  const S = useStyles()
   return (
     <View style={S.field}>
       <Text style={S.label}>{label}</Text>
@@ -158,9 +186,9 @@ function Field({ label, children }: { label: string; children: React.ReactNode }
   )
 }
 
-const S = StyleSheet.create({
+const useStyles = themed(COLORS => StyleSheet.create({
   container: { flex: 1, backgroundColor: COLORS.bg },
-  content: { flexGrow: 1, justifyContent: "center", padding: 20, paddingBottom: 96 },
+  content: { width: "100%", maxWidth: 510, alignSelf: "center", flexGrow: 1, justifyContent: "center", padding: 20, paddingBottom: 96 },
   card: { padding: 28 },
   brand: { alignItems: "center", gap: 8, marginBottom: 26 },
   brandMark: {
@@ -186,4 +214,4 @@ const S = StyleSheet.create({
   privacyLink: { color: COLORS.primary, fontWeight: "800", textDecorationLine: "underline" },
   switchLine: { flexDirection: "row", alignItems: "center", justifyContent: "center", marginTop: 20, gap: 4 },
   switchText: { fontSize: 13, color: COLORS.muted },
-})
+}))

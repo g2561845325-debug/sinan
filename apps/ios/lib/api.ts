@@ -3,6 +3,8 @@ import AsyncStorage from "@react-native-async-storage/async-storage"
 import { Platform } from "react-native"
 import {
   isAuthApiResponse,
+  isMyRatingsPage,
+  type MyRatingsPage,
   isCompanyDetailApiResponse,
   isCompanySearchApiResponse,
   isDeleteAccountApiResponse,
@@ -119,13 +121,26 @@ export async function login(input: { email?: string; phone?: string; password: s
   ))
 }
 
-export async function requestRegistrationCode(email: string, inviteCode: string) {
+export type RegistrationConfig = { emailDeliveryAvailable: boolean; inviteRequired: boolean }
+
+export function registrationConfig() {
+  return request<RegistrationConfig>("/api/config/register", {}, (data): data is RegistrationConfig =>
+    !!data && typeof data === "object"
+    && "emailDeliveryAvailable" in data && typeof data.emailDeliveryAvailable === "boolean"
+    && "inviteRequired" in data && typeof data.inviteRequired === "boolean")
+}
+
+export function getMyRatings(cursor?: string) {
+  return request<MyRatingsPage>("/api/me/ratings" + (cursor ? "?cursor=" + encodeURIComponent(cursor) : ""), {}, isMyRatingsPage)
+}
+
+export async function requestRegistrationCode(email: string, inviteCode?: string) {
   return request<{ message: string; retryAfter: number }>("/api/auth/register-code", {
     method: "POST", body: JSON.stringify({ email, inviteCode }),
   })
 }
 
-export async function register(input: { email: string; verificationCode: string; password: string; inviteCode: string }) {
+export async function register(input: { email: string; verificationCode: string; password: string; inviteCode?: string }) {
   return persistSession(await request<AuthApiResponse>(
     "/api/auth/register",
     { method: "POST", body: JSON.stringify(input) },
@@ -277,20 +292,41 @@ export function companyRating(id: string, rating?: EmployeeRating) {
     rating ? { method: "PUT", body: JSON.stringify(rating) } : {})
 }
 
+export const categories = { question: "提问", experience: "工作体验", interview: "面试交流", career: "职业发展" }
 export type ForumPost = {
   id: string; companyId: string; companyName: string; title: string; content: string
   authorLabel: string; usefulCount: number; replyCount: number; createdAt: string
+  category: keyof typeof categories; status: string; isUseful: boolean; isMine: boolean
 }
-export type ForumReply = Pick<ForumPost, "id" | "authorLabel" | "content">
-export function forumFeed(companyId?: string, cursor?: string) {
+export type ForumReply = Pick<ForumPost, "id" | "authorLabel" | "content" | "status" | "isMine"> & {
+  isPostAuthor: boolean
+  parent?: { id: string; excerpt: string; isPostAuthor: boolean } | null
+}
+
+export type ForumView = "latest" | "useful" | "following" | "mine"
+
+export function forumFeed(companyId?: string, cursor?: string, view: ForumView = "latest") {
   const params = new URLSearchParams()
   if (companyId) params.set("companyId", companyId)
   if (cursor) params.set("cursor", cursor)
+  params.set(view === "following" || view === "mine" ? "feed" : "sort", view)
   return request<{ posts: ForumPost[]; nextCursor: string | null }>("/api/forum/posts?" + params)
 }
-export function forumThread(id: string) {
-  return request<{ replies: ForumReply[] }>("/api/forum/posts/" + encodeURIComponent(id))
+export function forumThread(id: string, cursor?: string) {
+  const query = cursor ? "?cursor=" + encodeURIComponent(cursor) : ""
+  return request<{ post: ForumPost; replies: ForumReply[]; myReplies: ForumReply[]; nextCursor: string | null }>(
+    "/api/forum/posts/" + encodeURIComponent(id) + query)
 }
 export function forumWrite(path: "posts" | `posts/${string}/replies`, input: Record<string, string>) {
   return request("/api/forum/" + path, { method: "POST", body: JSON.stringify(input) })
+}
+export function votePost(id: string, useful: boolean) {
+  return request<{ isUseful: boolean; usefulCount: number }>("/api/forum/posts/" + encodeURIComponent(id) + "/useful",
+    { method: "PUT", body: JSON.stringify({ useful }) })
+}
+export function followedCompanies() {
+  return request<{ companyIds: string[] }>("/api/forum/follows")
+}
+export function followCompany(companyId: string, following: boolean) {
+  return request<{ following: boolean }>("/api/forum/follows", { method: "PUT", body: JSON.stringify({ companyId, following }) })
 }

@@ -2,7 +2,8 @@ import { useEffect, useState } from "react"
 import { Alert, View, Text, StyleSheet, TouchableOpacity, TextInput, ScrollView } from "react-native"
 import { CheckCircle2, Flag, X } from "lucide-react-native"
 
-import { COLORS, RADIUS } from "../theme"
+import { RADIUS } from "../theme"
+import { themed, useColors } from "./Appearance"
 import { ApiError, submitReviewReport } from "../lib/api"
 import {
   REPORT_REASONS,
@@ -20,6 +21,8 @@ export function MobileReportButton({
   mode?: "local" | "remote"
   onAuthRequired?: () => void
 }) {
+  const S = useStyles()
+  const COLORS = useColors()
   const [open, setOpen] = useState(false)
   const [reason, setReason] = useState<ReportReasonId | "">("")
   const [note, setNote] = useState("")
@@ -152,7 +155,7 @@ export function MobileReportButton({
   )
 }
 
-const S = StyleSheet.create({
+const useStyles = themed(COLORS => StyleSheet.create({
   trigger: {
     minHeight: 44,
     flexDirection: "row",
@@ -178,7 +181,7 @@ const S = StyleSheet.create({
   form: {
     marginTop: 12,
     borderRadius: RADIUS.lg,
-    backgroundColor: "#F9FAF7",
+    backgroundColor: COLORS.surfaceMuted,
     borderWidth: 1,
     borderColor: COLORS.border,
     padding: 14,
@@ -198,7 +201,7 @@ const S = StyleSheet.create({
     borderRadius: 999,
     borderWidth: 1,
     borderColor: COLORS.border,
-    backgroundColor: "#FFFFFF",
+    backgroundColor: COLORS.surface,
   },
   reasonPillSelected: { borderColor: COLORS.risk, backgroundColor: COLORS.riskSoft },
   reasonText: { fontSize: 12, fontWeight: "700", color: COLORS.inkSoft },
@@ -208,7 +211,7 @@ const S = StyleSheet.create({
     borderRadius: RADIUS.md,
     borderWidth: 1,
     borderColor: COLORS.border,
-    backgroundColor: "#FFFFFF",
+    backgroundColor: COLORS.surface,
     padding: 10,
     fontSize: 13,
     color: COLORS.ink,
@@ -230,5 +233,5 @@ const S = StyleSheet.create({
     backgroundColor: COLORS.primary,
   },
   btnPrimaryDisabled: { backgroundColor: COLORS.mutedLight },
-  btnPrimaryText: { fontSize: 13, fontWeight: "800", color: "#FFFFFF" },
-})
+  btnPrimaryText: { fontSize: 13, fontWeight: "800", color: COLORS.onPrimary },
+}))

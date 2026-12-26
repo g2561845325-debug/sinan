@@ -1,0 +1,148 @@
+import { useCallback, useEffect, useRef, useState } from "react"
+import { ActivityIndicator, Pressable, Text, View } from "react-native"
+import { router } from "expo-router"
+import { ChevronDown, MessageCircle, ThumbsUp } from "lucide-react-native"
+import { useColors } from "./Appearance"
+import { Action, useDirectoryStyles } from "./DirectoryUI"
+import { ForumComposer, type ForumDrafts } from "./ForumComposer"
+import { categories, forumThread, votePost, type ForumPost, type ForumReply } from "../lib/api"
+
+function statusLabel(status: string) {
+  if (status === "pending_review") return "审核中"
+  if (status === "rejected") return "未通过审核"
+  return "已隐藏"
+}
+
+export type Discussion = Awaited<ReturnType<typeof forumThread>>
+
+function combineReplies(items: ForumReply[]) {
+  return Array.from(new Map(items.map(reply => [reply.id, reply])).values())
+}
+
+export function ForumDiscussion({ item, login, update, inCompany, drafts, initial }: {
+  item: ForumPost; login?: (replyTo?: string) => void
+  update: (result: Pick<ForumPost, "usefulCount" | "isUseful">) => void
+  inCompany: boolean; drafts: ForumDrafts; initial?: Discussion
+}) {
+  const S = useDirectoryStyles()
+  const colors = useColors()
+  const [open, setOpen] = useState(() => !!initial || drafts.has("reply:" + item.id))
+  const request = useRef(0)
+  const pending = useRef(false)
+  const voteLock = useRef(false)
+  const [replies, setReplies] = useState<ForumReply[]>()
+  const [cursor, setCursor] = useState<string | null>(null)
+  const [loading, setLoading] = useState(false)
+  const [note, setNote] = useState("")
+  const [failed, setFailed] = useState(false)
+  const [voting, setVoting] = useState(false)
+  const [voteError, setVoteError] = useState("")
+  const visible = item.status === "visible"
+
+  useEffect(() => {
+    if (!initial) return
+    request.current++
+    pending.current = false
+    setReplies(combineReplies([...initial.myReplies, ...initial.replies]))
+    setCursor(initial.nextCursor)
+    setFailed(false)
+    setLoading(false)
+  }, [initial])
+
+  const load = useCallback(async (after?: string, refresh = false) => {
+    if (pending.current && !refresh) return
+    const current = ++request.current
+    pending.current = true
+    setLoading(true)
+    setFailed(false)
+    try {
+      const data = await forumThread(item.id, after)
+      if (request.current !== current) return
+      if (data.post?.id !== item.id || !Array.isArray(data.replies) || !Array.isArray(data.myReplies)) {
+        throw new Error("回复加载失败")
+      }
+      setReplies(list => combineReplies([...(after ? list ?? [] : data.myReplies), ...data.replies]))
+      setCursor(data.nextCursor)
+    } catch {
+      if (request.current === current) setFailed(true)
+    } finally {
+      if (request.current === current) {
+        pending.current = false
+        setLoading(false)
+      }
+    }
+  }, [item.id])
+
+  useEffect(() => {
+    if (open && !initial && visible && !replies && !failed) void load()
+  }, [open, initial, visible, replies, failed, load])
+
+  async function vote() {
+    if (voteLock.current) return
+    if (login) return login()
+    voteLock.current = true
+    setVoting(true)
+    setVoteError("")
+    try {
+      const { isUseful, usefulCount } = await votePost(item.id, !item.isUseful)
+      if (isUseful !== !item.isUseful || !Number.isInteger(usefulCount) || usefulCount < 0) {
+        throw new Error("赞同未保存，请重试")
+      }
+      update({ isUseful, usefulCount })
+    } catch (cause) { setVoteError(cause instanceof Error ? cause.message : "赞同未保存，请重试") }
+    finally { voteLock.current = false; setVoting(false) }
+  }
+
+  function toggle() {
+    setOpen(previous => !previous)
+  }
+
+  return <View style={{ gap: 9, paddingTop: 16, paddingBottom: 6, borderTopColor: colors.borderSoft, borderTopWidth: 1 }}>
+    <View style={S.row}>
+      <Pressable style={{ flexShrink: 1 }} accessibilityRole="link" hitSlop={8} onPress={() => {
+        if (inCompany) router.push(`/company/${item.companyId}`)
+        else router.push({ pathname: "/community", params: { companyId: item.companyId, name: item.companyName } })
+      }}>
+        <Text numberOfLines={1} style={S.emphasis}>{inCompany ? "公司档案" : item.companyName} ›</Text>
+      </Pressable>
+      <Text style={S.meta}>{categories[item.category]} · {new Date(item.createdAt).toLocaleDateString("zh-CN")}</Text>
+    </View>
+    <Pressable accessibilityRole="button" accessibilityState={{ expanded: open }} style={{ gap: 7 }} onPress={toggle}>
+      <Text style={[S.name, { fontSize: 18, lineHeight: 26 }]}>{item.title}</Text>
+      <Text style={S.text} numberOfLines={open ? undefined : 4}>{item.content}</Text>
+    </Pressable>
+    <View style={S.row}>
+      <Text numberOfLines={1} style={[S.meta, { flex: 1 }]}>{item.isMine ? "我" : item.authorLabel}</Text>
+      {visible ? <>
+        <Pressable accessibilityRole="button" accessibilityLabel={(item.isUseful ? "取消赞同" : "赞同") + "，" + item.usefulCount + " 人"}
+          accessibilityState={{ selected: item.isUseful }} disabled={voting} onPress={vote}
+          style={[S.row, { minHeight: 44, minWidth: 52, justifyContent: "center", gap: 5 }]}>
+          <ThumbsUp size={17} fill={item.isUseful ? colors.ink : "none"} color={item.isUseful ? colors.ink : colors.muted} />
+          <Text style={item.isUseful ? S.emphasis : S.meta}>{item.usefulCount}</Text>
+        </Pressable>
+        <Pressable accessibilityRole="button" accessibilityState={{ expanded: open }} onPress={toggle}
+          style={[S.row, { minHeight: 44, gap: 5 }]}>
+          {open ? <ChevronDown size={17} color={colors.muted} /> : <MessageCircle size={17} color={colors.muted} />}
+          <Text style={S.meta}>{open ? "收起讨论" : item.replyCount + " 条回复"}</Text>
+        </Pressable>
+      </> : <Text style={S.emphasis}>{statusLabel(item.status)}</Text>}
+    </View>
+    {!!voteError && <Text accessibilityRole="alert" style={S.error}>{voteError}</Text>}
+    {visible && (open || replies || failed || loading) && <View style={{ display: open ? "flex" : "none", gap: 12, paddingBottom: 15 }}>
+      {replies?.map(reply => <View key={reply.id} style={S.panel}>
+        <Text style={S.meta}>{reply.isMine ? "我" : reply.authorLabel}{reply.isPostAuthor ? " · 楼主" : ""}
+          {reply.status !== "visible" ? " · " + statusLabel(reply.status) : ""}</Text>
+        {reply.parent && <Text style={S.meta} numberOfLines={2}>回复「{reply.parent.excerpt}」</Text>}
+        <Text style={S.text}>{reply.content}</Text>
+      </View>)}
+      {loading ? <ActivityIndicator /> : (failed || cursor) && <Action label={failed ? "重新加载回复" : "更多回复"}
+        onPress={() => void load(cursor ?? undefined)} />}
+      {!!note && <Text accessibilityLiveRegion="polite" style={S.emphasis}>{note}</Text>}
+      {login ? <Action label="登录后回复" onPress={() => login(item.id)} />
+        : <ForumComposer drafts={drafts} post={item.id} company={item.companyId} published={() => {
+          setNote("回复已提交，审核通过后公开。")
+          void load(undefined, true)
+        }} />}
+    </View>}
+  </View>
+}
