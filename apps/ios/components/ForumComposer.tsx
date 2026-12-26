@@ -3,7 +3,7 @@ import { Text, View } from "react-native"
 import { uuid } from "expo-modules-core"
 import { Action, useDirectoryStyles } from "./DirectoryUI"
 import { SolidInput } from "./SolidInput"
-import { categories, forumWrite } from "../lib/api"
+import { categories, forumWrite, SessionChangedError } from "../lib/api"
 
 type ForumDraft = {
   title: string
@@ -14,7 +14,8 @@ type ForumDraft = {
 export type ForumDrafts = Map<string, ForumDraft>
 const empty: ForumDraft = { title: "", category: "experience", content: "" }
 
-export function ForumComposer({ post, company, drafts, published }: {
+export function ForumComposer({ owner, post, company, drafts, published }: {
+  owner: string
   post?: string; company: string; drafts: ForumDrafts; published: () => void
 }) {
   const S = useDirectoryStyles()
@@ -23,6 +24,7 @@ export function ForumComposer({ post, company, drafts, published }: {
   const { title, category, content } = draft
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState("")
+  const [changed, setChanged] = useState(false)
   const lock = useRef(false)
   const limit = post ? 1000 : 3000
   const hint = !post && title.trim().length < 4 ? "标题至少 4 个字"
@@ -47,8 +49,8 @@ export function ForumComposer({ post, company, drafts, published }: {
       drafts.set(key, sending)
       setDraft(sending)
       const response = post
-        ? await forumWrite(`posts/${post}/replies`, { content, requestId })
-        : await forumWrite("posts", { companyId: company, category, title, content, requestId })
+        ? await forumWrite(`posts/${post}/replies`, { content, requestId }, owner)
+        : await forumWrite("posts", { companyId: company, category, title, content, requestId }, owner)
       const result = (response as Record<string, { id?: string; status?: string }> | null)?.[post ? "reply" : "post"]
       if (!result?.id || !result.status || !["pending_review", "visible", "hidden", "rejected"].includes(result.status)) {
         throw new Error("未能确认提交结果，请重试")
@@ -57,9 +59,13 @@ export function ForumComposer({ post, company, drafts, published }: {
       if (drafts.get(key)?.requestId === requestId) drafts.delete(key)
       setDraft(empty)
       published()
-    } catch (cause) { setError(cause instanceof Error ? cause.message : "未提交，请重试") }
+    } catch (cause) {
+      if (cause instanceof SessionChangedError) setChanged(true)
+      setError(cause instanceof Error ? cause.message : "未提交，请重试")
+    }
     finally { lock.current = false; setBusy(false) }
   }
+  if (changed) return <Text accessibilityRole="alert" style={S.error}>{error}请返回后重新进入。</Text>
   return <View style={{ gap: 10 }}>
     {!post && <>
       <View style={[S.row, { flexWrap: "wrap", justifyContent: "flex-start" }]}>

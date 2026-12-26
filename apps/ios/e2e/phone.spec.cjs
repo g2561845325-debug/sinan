@@ -575,3 +575,45 @@ test("changing review company asks before clearing, distinguishes empty search a
   await expect(job).toHaveValue("")
   expect(errors).toEqual([])
 })
+
+for (const action of ["提交打分", "发布讨论", "提交回复"]) {
+  test("changing accounts before " + action + " prevents sending the old draft", async ({ page }) => {
+    let user = member
+    const writes = []
+    const post = {
+      id: "local-post", companyId: id, companyName: company.name, category: "question",
+      title: "新人的团队体验", content: "团队会为新人安排导师吗？", status: "visible", authorLabel: "匿名成员",
+      isMine: false, createdAt: "2026-01-01T00:00:00Z", usefulCount: 1, replyCount: 0, isUseful: false,
+    }
+    const errors = await phone(page, (url, request) => {
+      if (request.method() !== "GET") {
+        writes.push(url.pathname)
+        return { status: 409, json: { error: "unexpected write" } }
+      }
+      if (url.pathname === "/api/auth/me") return { json: { user } }
+      if (url.pathname.endsWith("/ratings")) return { json: { mine: null, summary: { stars: 4, count: 3 } } }
+      if (url.pathname === "/api/forum/posts") return { json: { posts: [post], nextCursor: null } }
+      if (url.pathname === "/api/forum/posts/local-post") return { json: { post, replies: [], myReplies: [], nextCursor: null } }
+    })
+    if (action === "提交打分") {
+      await page.goto("/company/" + id + "/ratings")
+      await button(page, "前员工").click()
+      for (const label of ["总体评分", "薪酬值得", "成长空间", "直属领导", "加班真实度", "承诺兑现"]) {
+        await button(page, label + " 4 星").click()
+      }
+    } else if (action === "发布讨论") {
+      await page.goto("/community?companyId=" + id + "&compose=1")
+      await page.getByLabel("帖子标题").fill("测试讨论标题")
+      await page.getByLabel("帖子正文").fill("这段测试内容只属于原来的账号。")
+    } else {
+      await page.goto("/")
+      await page.getByText(post.title, { exact: true }).click()
+      await page.getByLabel("回复内容").fill("尚未发布的回复")
+    }
+    user = { ...member, id: "different-account" }
+    await button(page, action).click()
+    await expect(page.getByRole("alert")).toContainText("本次内容未提交")
+    expect(writes).toEqual([])
+    expect(errors).toEqual([])
+  })
+}

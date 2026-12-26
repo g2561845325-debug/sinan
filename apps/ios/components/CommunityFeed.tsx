@@ -336,7 +336,7 @@ export function CommunityFeed({ companyId, name, initialView, compose, replyTo, 
           </View>
         </View>
         {!checking && user && <View style={{ display: writing ? "flex" : "none" }}>
-          <ForumComposer key={user} company={companyId} drafts={drafts} published={() => {
+          <ForumComposer key={user} owner={user} company={companyId} drafts={drafts} published={() => {
             setWriting(false)
             setNote("讨论已提交，审核通过后公开。可在「我的帖子」中查看。")
           }} />
@@ -363,7 +363,7 @@ export function CommunityFeed({ companyId, name, initialView, compose, replyTo, 
         })}
       </View>}
       {!checking && <View onLayout={event => { listTop.current = event.nativeEvent.layout.y; restoreOffset() }}>
-        {posts.map(item => <ForumDiscussion key={item.id + (user || "")} item={item} inCompany={!!companyId}
+        {posts.map(item => <ForumDiscussion owner={user} key={item.id + (user || "")} item={item} inCompany={!!companyId}
           expanded={expanded.current.get(item.id)} onToggle={open => expanded.current.set(item.id, open)}
           beforeOpen={() => beforeOpen(item.id)} measure={y => { rows.current.set(item.id, y); restoreOffset() }}
           drafts={drafts} initial={discussion} replyId={replyId} login={signIn} update={result => {

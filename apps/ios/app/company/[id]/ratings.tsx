@@ -5,7 +5,7 @@ import { Star } from "lucide-react-native"
 import { useColors } from "../../../components/Appearance"
 import { SolidTopbar } from "../../../components/SinanPrimitives"
 import { Action, useDirectoryStyles } from "../../../components/DirectoryUI"
-import { ApiError, companyRating, getCompany, getSession, type EmployeeRating, type RatingResult } from "../../../lib/api"
+import { ApiError, SessionChangedError, companyRating, saveCompanyRating, getCompany, getSession, type EmployeeRating, type RatingResult } from "../../../lib/api"
 import { createHistoryReturn } from "../../../lib/historyReturn"
 
 const roles = [["current_employee","在职员工"], ["former_employee","前员工"], ["intern","实习生"]] as const
@@ -107,12 +107,15 @@ function Editor({ id }: { id: string }) {
     setBusy(true)
     setError("")
     try {
-      const result = await companyRating(id, { role, stars, dimensions: scores })
+      const result = await saveCompanyRating(id, { role, stars, dimensions: scores }, account)
       setData(result)
       setSaved(true)
       scroll.current?.scrollTo({ y: 0, animated: false })
     } catch (cause) {
-      if (cause instanceof ApiError && cause.status === 401) login()
+      if (cause instanceof SessionChangedError) {
+        setData(undefined)
+        setError(cause.message)
+      } else if (cause instanceof ApiError && cause.status === 401) login()
       else setError(cause instanceof Error ? cause.message : "提交未成功，请再试一次")
     } finally { setBusy(false) }
   }

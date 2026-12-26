@@ -33,8 +33,8 @@ function ReplyPanel({ reply, focused }: { reply: ForumReply; focused?: boolean }
   </View>
 }
 
-export function ForumDiscussion({ item, login, update, inCompany, drafts, initial, replyId, expanded, onToggle, beforeOpen, measure }: {
-  item: ForumPost; login?: (replyTo?: string) => void
+export function ForumDiscussion({ owner, item, login, update, inCompany, drafts, initial, replyId, expanded, onToggle, beforeOpen, measure }: {
+  owner?: string; item: ForumPost; login?: (replyTo?: string) => void
   update: (result: Pick<ForumPost, "usefulCount" | "isUseful">) => void
   inCompany: boolean; drafts: ForumDrafts; initial?: Discussion; replyId?: string
   expanded?: boolean; onToggle: (open: boolean) => void
@@ -162,7 +162,7 @@ export function ForumDiscussion({ item, login, update, inCompany, drafts, initia
         onPress={() => void load(cursor ?? undefined)} />}
       {!!note && <Text accessibilityLiveRegion="polite" style={S.emphasis}>{note}</Text>}
       {login ? <Action label="登录后回复" onPress={() => login(item.id)} />
-        : <ForumComposer drafts={drafts} post={item.id} company={item.companyId} published={() => {
+        : owner && <ForumComposer owner={owner} drafts={drafts} post={item.id} company={item.companyId} published={() => {
           setNote("回复已提交，审核通过后公开。")
           void load(undefined, true)
         }} />}

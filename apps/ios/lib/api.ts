@@ -279,6 +279,20 @@ export async function getResearchReport(slug: string) {
   return request(`/api/research/${encodeURIComponent(slug)}`, {}, isResearchDetailApiResponse)
 }
 
+export class SessionChangedError extends ApiError {
+  constructor() { super("登录账号已变更，本次内容未提交。请重新确认账号。", 401) }
+}
+
+async function verifiedToken(owner: string) {
+  // Verify and send with the same bearer, even if another tab changes accounts.
+  const token = await getToken()
+  const session = await request("/api/auth/me", {}, isAuthApiResponse, token)
+  if (!session.user || session.user.id !== owner || token !== await getToken()) {
+    throw new SessionChangedError()
+  }
+  return token
+}
+
 export async function submitReview(input: {
   companyId: string
   authorRole: string
@@ -298,12 +312,7 @@ export async function submitReview(input: {
     promise_delivery: number
   }>
 }, owner: string) {
-  // Verify and send with the same bearer, even if another tab changes accounts.
-  const token = await getToken()
-  const session = await request("/api/auth/me", {}, isAuthApiResponse, token)
-  if (session.user?.id !== owner || token !== await getToken()) {
-    throw new ApiError("登录状态已变更，请重新确认账号", 401)
-  }
+  const token = await verifiedToken(owner)
   return request(
     "/api/reviews",
     { method: "POST", body: JSON.stringify(input) },
@@ -330,9 +339,13 @@ export type EmployeeRating = {
   dimensions: Record<"pay_worth" | "growth" | "leader" | "overtime_truth" | "promise_delivery", number>
 }
 export type RatingResult = { mine: EmployeeRating | null; summary: { count: number; stars: number | null } }
-export function companyRating(id: string, rating?: EmployeeRating) {
+export function companyRating(id: string) {
+  return request<RatingResult>("/api/companies/" + encodeURIComponent(id) + "/ratings")
+}
+
+export async function saveCompanyRating(id: string, rating: EmployeeRating, owner: string) {
   return request<RatingResult>("/api/companies/" + encodeURIComponent(id) + "/ratings",
-    rating ? { method: "PUT", body: JSON.stringify(rating) } : {})
+    { method: "PUT", body: JSON.stringify(rating) }, undefined, await verifiedToken(owner))
 }
 
 export const categories = { question: "提问", experience: "工作体验", interview: "面试交流", career: "职业发展" }
@@ -363,8 +376,8 @@ export function forumThread(id: string, cursor?: string, replyId?: string) {
   return request<{ post: ForumPost; replies: ForumReply[]; myReplies: ForumReply[]; nextCursor: string | null; focusedReply?: ForumReply | null }>(
     "/api/forum/posts/" + encodeURIComponent(id) + (suffix ? "?" + suffix : ""))
 }
-export function forumWrite(path: "posts" | `posts/${string}/replies`, input: Record<string, string>) {
-  return request("/api/forum/" + path, { method: "POST", body: JSON.stringify(input) })
+export async function forumWrite(path: "posts" | `posts/${string}/replies`, input: Record<string, string>, owner: string) {
+  return request("/api/forum/" + path, { method: "POST", body: JSON.stringify(input) }, undefined, await verifiedToken(owner))
 }
 export function votePost(id: string, useful: boolean) {
   return request<{ isUseful: boolean; usefulCount: number }>("/api/forum/posts/" + encodeURIComponent(id) + "/useful",
