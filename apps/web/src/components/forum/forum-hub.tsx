@@ -23,6 +23,7 @@ import { PostComposer, type ComposerHandle, type DiscussionStarter } from "./pos
 import { ForumActions } from "./forum-actions"
 import { ForumByline, ForumTitle } from "./forum-post"
 import { threadHref } from "./forum-path"
+import { rememberPost, useReadingReturn } from "./forum-reading"
 import { forumFetch, forumBody } from "./forum-client"
 
 const InlineThread = dynamic(() => import("./forum-thread").then(m => m.ForumThread), { loading: () => <p role="status" className="py-3 text-sm text-muted-foreground">正在加载回复…</p> })
@@ -70,6 +71,7 @@ export function ForumHub({ company, directory = false }: { company?: CompanyList
     }, getNextPageParam: page => page.nextCursor ?? undefined, staleTime: 0, gcTime: 0, retry: false,
   })
   const rows = Array.from(new Map((posts.data?.pages.flatMap(p => p.posts) ?? []).map(p => [p.id, p])).values())
+  const reopened = useReadingReturn(returnTo, user?.id, !loading && !legacy && !finding, posts)
   const emptyFeed = posts.isSuccess && !rows.some(post => post.status === "visible")
   const suggestions = useForumCompanies("", !company && !finding && !legacy && emptyFeed && !companyId && feed === "all")
   // Populate the sidebar from the current feed without a second startup request.
@@ -241,7 +243,10 @@ export function ForumHub({ company, directory = false }: { company?: CompanyList
               const topic = new URLSearchParams(params)
               topic.set("category", post.category)
               const path = company ? `/company/${company.id}/community` : "/community"
-              return <ForumPostCard key={post.id} post={post} topicHref={path + "?" + topic} href={threadHref(post.id, returnTo)} />
+              const href = threadHref(post.id, returnTo)
+              return <ForumPostCard key={post.id} post={post} topicHref={path + "?" + topic} href={href}
+                embedded={!!company} reopened={reopened === post.id}
+                remember={open => rememberPost(client, user?.id, post.id, href, posts.data?.pages.length ?? 1, open)} />
             })}
         {posts.isFetchNextPageError && <p role="alert" className="text-sm text-destructive">后续帖子加载失败，已加载内容保留。</p>}
         {posts.hasNextPage && <WebButton variant="secondary" disabled={posts.isFetchingNextPage} className="w-full" onClick={() => void posts.fetchNextPage()}>{posts.isFetchingNextPage ? "正在加载…" : posts.isFetchNextPageError ? "重试更多帖子" : "更多帖子"}</WebButton>}
@@ -261,12 +266,14 @@ function ForumSearch({ query, retry = false, onSearch }: { query: string; retry?
   </form>
 }
 
-function ForumPostCard({ post, href, topicHref }: { post: ForumPost; href: string; topicHref: string }) {
-  const [reading, setReading] = useState<boolean | null>(null)
+function ForumPostCard({ post, href, topicHref, embedded, reopened, remember }: {
+  post: ForumPost; href: string; topicHref: string; embedded: boolean; reopened: boolean; remember: (open: boolean) => void
+}) {
+  const [reading, setReading] = useState<boolean | null>(reopened || null)
   const repliesId = "forum-replies-" + post.id
   return <article data-testid="forum-post" className="forum-card transition-colors">
-    <ForumByline post={post} topicHref={topicHref} />
-    <Link prefetch={false} href={href} className="forum-excerpt">
+    <ForumByline post={post} topicHref={topicHref} embedded={embedded} />
+    <Link prefetch={false} href={href} className="forum-excerpt" id={"forum-post-" + post.id} onNavigate={() => remember(!!reading)}>
       <h2><ForumTitle title={post.title} /></h2>
       <p className="line-clamp-3 whitespace-pre-wrap">{post.content}</p>
     </Link>
@@ -283,13 +290,13 @@ function ForumPostCard({ post, href, topicHref }: { post: ForumPost; href: strin
                 }
               }
               setReading(value => !value)
-            }} className="scroll-mt-32">
+            }} className="forum-expand">
             <ZaichangIcon name="reply" />{reading ? "收起回复" : post.replyCount + " 条回复"}
           </button>
         </ForumActions>
       : <p className="my-3 text-xs text-muted-foreground">{post.status === "pending_review" ? "等待审核" : post.status === "rejected" ? "未通过审核" : "暂不公开"} · 仅自己可见</p>}
     {reading !== null && post.status === "visible" && <div className="flow-thread" id={repliesId} inert={!reading}>
-      <div><InlineThread postId={post.id} inline /></div>
+      <div><InlineThread postId={post.id} inline originHref={href} onOpenParent={() => remember(true)} /></div>
     </div>}
   </article>
 }

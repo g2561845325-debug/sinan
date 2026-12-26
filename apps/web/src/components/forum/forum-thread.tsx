@@ -13,15 +13,20 @@ import { Textarea } from "@/components/ui/textarea"
 import { ForumActions, ForumReport } from "./forum-actions"
 import { ForumByline, ForumTime, ForumTitle } from "./forum-post"
 import { submitWithShortcut } from "./forum-keyboard"
-import { feedHref } from "./forum-path"
+import { feedHref, threadHref } from "./forum-path"
+import { useThreadReturn } from "./forum-reading"
 import { ZaichangIcon } from "@/components/ui/zaichang-icon"
 import { forumBody, forumFetch } from "./forum-client"
 
-export function ForumThread({ postId, inline = false }: { postId: string; inline?: boolean }) {
+export function ForumThread({ postId, inline = false, originHref, onOpenParent }: {
+  postId: string; inline?: boolean; originHref?: string; onOpenParent?: () => void
+}) {
   const { user, loading } = useAuth(), router = useRouter(), client = useQueryClient()
   const [error, setError] = useState(""), [deleting, setDeleting] = useState(false), lock = useRef(false)
   const params = useSearchParams()
   const back = feedHref(params)
+  const returnToFeed = useThreadReturn(postId, back, inline)
+  const discussion = originHref ?? threadHref(postId, back)
   const focus = inline ? undefined : z.uuid().safeParse(params.get("replyId")).data
   const [target, setTarget] = useState<string | null>(null)
   const detail = useInfiniteQuery({ queryKey: ["forum", "thread", postId, focus, user?.id ?? "anonymous"], initialPageParam: "", enabled: !loading,
@@ -33,7 +38,18 @@ export function ForumThread({ postId, inline = false }: { postId: string; inline
   if (focused && !replies.some(r => r.id === focused.id)) replies.unshift(focused)
   const available = !!first && (replies.some(r => r.id === focus) || first.myReplies.some(r => r.id === focus))
   useEffect(() => {
-    if (focus && available) document.getElementById("reply-" + focus)?.focus()
+    if (!focus || !available) return
+    const row = document.getElementById("reply-" + focus)
+    if (!row) return
+    row.focus({ preventScroll: true })
+    // An author line can be visible while the fixed tabs cover the reply.
+    // Keep the first text line readable without moving an already visible one.
+    const body = (row.querySelector("p:last-of-type") ?? row).getBoundingClientRect()
+    const header = document.querySelector(".web-nav")?.getBoundingClientRect().bottom ?? 0
+    const tabs = document.querySelector('nav[data-water="tabs"]')?.getBoundingClientRect().top || window.innerHeight
+    if (body.top < header + 12 || Math.min(body.bottom, body.top + 28) > tabs) {
+      row.scrollIntoView({ block: "start", behavior: "instant" })
+    }
   }, [focus, available])
   async function remove(replyId?: string) {
     if (lock.current || !window.confirm(replyId ? "删除这条回复？删除后不可恢复。" : "删除这篇帖子和公开讨论？删除后不可恢复。")) return
@@ -48,7 +64,7 @@ export function ForumThread({ postId, inline = false }: { postId: string; inline
     finally { lock.current = false; setDeleting(false) }
   }
   return <section data-water="thread" className={inline ? "planet-inline" : "break-normal bg-background sm:px-6"}><div className={inline ? "" : "mx-auto max-w-3xl sm:border-x sm:border-border"}>
-    {!inline && <Link href={back} className="inline-flex min-h-14 items-center gap-2 px-4 text-sm text-muted-foreground hover:text-foreground sm:px-6">← {back.startsWith("/company/") ? "返回公司论坛" : "返回社区"}</Link>}
+    {!inline && <Link href={back} onNavigate={returnToFeed} className="inline-flex min-h-14 items-center gap-2 px-4 text-sm text-muted-foreground hover:text-foreground sm:px-6">← {back.startsWith("/company/") ? "返回公司论坛" : "返回社区"}</Link>}
     {detail.isPending ? <p role="status" className="p-5">正在加载帖子…</p> : (detail.isError && !detail.isFetchNextPageError) || !post ? <div role="alert" className="rounded-xl border border-border bg-card p-6"><h1 className="text-xl font-semibold">帖子暂不可用</h1><p className="mt-2 text-sm text-muted-foreground">{detail.error?.message ?? "内容不存在或暂不可见"}</p><WebButton className="mt-4" variant="secondary" onClick={() => void detail.refetch()}>重试帖子</WebButton></div> : <>
       {!inline && <article className="forum-article border-y border-border bg-card px-4 pb-2 pt-4 sm:px-6">
         <ForumByline post={post} topicHref={`/community?category=${post.category}`} />
@@ -59,7 +75,7 @@ export function ForumThread({ postId, inline = false }: { postId: string; inline
       </article>}
       <section className="forum-replies px-4 py-4 sm:px-6" aria-label="帖子回复">
         <h2 className={inline ? "sr-only" : "text-base font-semibold"}>回复 · {post.replyCount}</h2>
-        {post.status === "visible" && <ReplyForm key={user?.id ?? "guest"} postId={postId} signedIn={!!user}
+        {post.status === "visible" && <ReplyForm key={user?.id ?? "guest"} postId={postId} owner={user?.id}
           target={target} replies={replies} onTarget={setTarget} onSaved={() => void client.invalidateQueries({ queryKey: ["forum"] })} />}
         {focus && !available && <p role="status" className="mt-4 text-sm text-muted-foreground">这条回复已不可见。</p>}
         {replies.length === 0 && <div className="flex items-center gap-3 py-6 text-muted-foreground"><ZaichangIcon name="reply" className="size-6" /><p className="text-sm">还没有公开回复</p></div>}
@@ -69,9 +85,10 @@ export function ForumThread({ postId, inline = false }: { postId: string; inline
             <span>{r.isMine ? "我" : r.authorLabel}{r.isPostAuthor ? " · 楼主" : ""}</span>
             <ForumTime value={r.createdAt} />
           </div>
-          {r.parent && <Link href={`/community/${postId}?replyId=${r.parent.id}`} prefetch={false}
-            className="mt-3 line-clamp-2 break-words border-l-2 border-primary/40 pl-3 text-sm text-muted-foreground">
-            {r.parent.isPostAuthor ? "楼主" : "匿名成员"}：{r.parent.excerpt}</Link>}
+          {r.parent && <Link href={discussion + (discussion.includes("?") ? "&" : "?") + "replyId=" + r.parent.id}
+            prefetch={false} onNavigate={onOpenParent}
+            className="mt-2 flex min-h-11 items-center break-words border-l-2 border-primary/40 pl-3 text-sm text-muted-foreground">
+            <span className="line-clamp-2">{r.parent.isPostAuthor ? "楼主" : "匿名成员"}：{r.parent.excerpt}</span></Link>}
           <p className="mt-2 whitespace-pre-wrap break-words text-[15px] leading-7">{r.content}</p>
           <div className="flex flex-wrap items-start justify-between gap-4">
             {post.status === "visible" && <button type="button" className="inline-flex min-h-11 items-center gap-1.5 text-sm text-primary-deep"
@@ -90,12 +107,13 @@ export function ForumThread({ postId, inline = false }: { postId: string; inline
 }
 
 const guestReply = z.object({ content: z.string().max(1000), parentReplyId: z.uuid().optional() })
-function ReplyForm({ postId, signedIn, target, replies, onTarget, onSaved }: {
-  postId: string; signedIn: boolean; target: string | null; replies: ForumReply[]
+function ReplyForm({ postId, owner, target, replies, onTarget, onSaved }: {
+  postId: string; owner?: string; target: string | null; replies: ForumReply[]
   onTarget: (value: string | null) => void; onSaved: () => void
 }) {
   const router = useRouter()
   const scope = "reply:" + postId
+  const signedIn = !!owner
   const { draft, continueAfterLogin } = useGuestDraft(scope, guestReply, signedIn)
   const [content, setContent] = useState(draft?.content ?? "")
   const [error, setError] = useState(""), [saving, setSaving] = useState(false), [saved, setSaved] = useState("")
@@ -117,7 +135,7 @@ function ReplyForm({ postId, signedIn, target, replies, onTarget, onSaved }: {
     lock.current = true; setSaving(true); setSaved(""); setError("")
     try {
       const result = await forumFetch<{ reply: { id: string; status: string } }>(`/api/forum/posts/${postId}/replies`,
-        forumBody("POST", { content, parentReplyId, requestId: attempt.current.id }))
+        forumBody("POST", { content, parentReplyId, requestId: attempt.current.id }, owner))
       if (!result.reply?.id || !["pending_review", "visible", "hidden", "rejected"].includes(result.reply.status)) throw new Error("未能确认回复结果")
       setContent(""); onTarget(""); attempt.current = null; setSaved(result.reply.status); onSaved()
     } catch (e) { setError(e instanceof Error ? e.message : "回复失败") }

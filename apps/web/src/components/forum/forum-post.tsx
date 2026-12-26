@@ -19,17 +19,18 @@ export function ForumTime({ value }: { value: string }) {
   return <time dateTime={value} title={date.toLocaleString("zh-CN", zone)}>{label}</time>
 }
 
-export function ForumByline({ post, topicHref }: { post: ForumPost; topicHref: string }) {
+export function ForumByline({ post, topicHref, embedded }: { post: ForumPost; topicHref: string; embedded?: boolean }) {
   const topic = forumCategories[post.category]
+  const author = <span className="forum-author-meta">{post.isMine ? "我" : post.authorLabel} · <ForumTime value={post.createdAt} /></span>
   return <div className="forum-byline">
-    <Link className="forum-author" prefetch={false} href={`/company/${post.companyId}/community`}
+    {embedded ? author : <Link className="forum-author" prefetch={false} href={`/company/${post.companyId}/community`}
       title={`进入${post.companyName}论坛`}>
       <CompanyLogo company={{ id: post.companyId, name: post.companyName }} className="forum-avatar" />
       <span className="min-w-0">
         <b className="block truncate">{post.companyName}<span className="sr-only">论坛</span></b>
-        <span className="forum-author-meta">{post.isMine ? "我" : post.authorLabel} · <ForumTime value={post.createdAt} /></span>
+        {author}
       </span>
-    </Link>
+    </Link>}
     <Link className="forum-category" href={topicHref} prefetch={false} aria-label={`浏览${topic}话题`}>
       <span aria-hidden>#</span>{topic}
     </Link>
