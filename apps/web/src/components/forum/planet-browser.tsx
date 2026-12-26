@@ -6,6 +6,7 @@ import { ArrowUpRight, ChevronLeft, ChevronRight, MessageCircle } from "lucide-r
 import { CompanyLogo } from "@/components/company/company-logo"
 import type { DirectoryCompany } from "@/lib/company-directory"
 import { forumCategories, type ForumPost } from "@/lib/forum"
+import { threadHref } from "./forum-path"
 import { Sphere } from "./planet-canvas"
 
 interface Planet {
@@ -51,22 +52,31 @@ export function usePlanetOrbit({ companies, posts, selected, category, scope }: 
   }
   const matches = visible.filter(p => room.companyId ? p.companyId === room.companyId : p.category === room.category)
   const entries = matches.slice(0, 2)
-  const nearby = firms.filter(c => c.companyId !== room.companyId).slice(0, 2 - entries.length)
+  const nearby = firms.filter(c => c.companyId !== room.companyId && !entries.some(p => p.companyId === c.companyId)).slice(0, 2 - entries.length)
   const href = room.companyId ? "/community?companyId=" + encodeURIComponent(room.companyId) : "/community?category=" + room.category
   const open = selected === room.companyId && Boolean(selected) || !selected && category === room.category
   const target = open ? "/community" : href
-  return { room, move, cursor, entries, nearby, open, target }
+  return { room, move, cursor, entries, nearby, open, target, scope }
 }
 
 export function PlanetBrowser({ orbit }: { orbit: ReturnType<typeof usePlanetOrbit> }) {
-  const { room, move, cursor, entries, nearby, open, target } = orbit
+  const { room, move, cursor, entries, nearby, open, target, scope } = orbit
   const touch = useRef<React.Touch | null>(null)
   function release(stage: HTMLDivElement) {
     touch.current = null
     delete stage.dataset.dragging
     stage.style.removeProperty("--drift")
   }
-  return <section className="os-space" aria-label="星球探索">
+  return <section className="os-space" aria-label="星球探索" onKeyDown={event => {
+    if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return
+    if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return
+    event.preventDefault()
+    // Satellites are replaced on every turn. Keep keyboard focus in the orbit.
+    if ((event.target as HTMLElement).closest(".os-node")) {
+      event.currentTarget.querySelector<HTMLAnchorElement>(".os-orb")?.focus()
+    }
+    move(event.key === "ArrowLeft" ? -1 : 1)
+  }}>
     <div className="os-stage"
       onTouchStart={event => {
         release(event.currentTarget)
@@ -100,9 +110,9 @@ export function PlanetBrowser({ orbit }: { orbit: ReturnType<typeof usePlanetOrb
       <Link className="os-orb" href={target} prefetch={false} aria-label={open ? "返回全部讨论" : "进入" + room.name + "星球"}>
         <Sphere id={cursor%12}/>
       </Link>
-      {entries.map((post, i) => <Link key={post.id} aria-label={post.authorLabel + "：" + post.title} className={"os-node os-n"+i} href={"/community/"+post.id} prefetch={false}>
+      {entries.map((post, i) => <Link key={post.id} aria-label={(room.companyId ? forumCategories[post.category] : post.companyName) + " · " + post.authorLabel + "：" + post.title} className={"os-node os-n"+i} href={threadHref(post.id, scope)} prefetch={false}>
         <MessageCircle className="satellite"/>
-        <span><b>{post.authorLabel}</b><small>{post.title}</small></span>
+        <span><b>{room.companyId ? forumCategories[post.category] : post.companyName}</b><small>{post.title}</small></span>
       </Link>)}
       {nearby.map((c, i) => <Link key={c.companyId} className={"os-node os-n"+(entries.length+i)} href={"/community?companyId="+c.companyId} prefetch={false} aria-label={"进入"+c.name+"公司论坛"}>
         <CompanyLogo company={c.logo} className="satellite"/>
@@ -112,7 +122,7 @@ export function PlanetBrowser({ orbit }: { orbit: ReturnType<typeof usePlanetOrb
     <div className="os-dial">
       <button type="button" aria-label="上一颗星球" onClick={()=>move(-1)}><ChevronLeft/></button>
       <Link className="os-name" aria-live="polite" href={target} prefetch={false}>
-        <b key={room.companyId || room.category}>{room.name}<ArrowUpRight/></b><span>{open ? "返回全部讨论" : room.companyId ? "公司星球" : "话题星球"}</span>
+        <b key={room.companyId || room.category}>{room.name}</b><span>{open ? "返回全部讨论" : room.companyId ? "进入公司讨论" : "进入话题讨论"}<ArrowUpRight aria-hidden /></span>
       </Link>
       <button type="button" aria-label="下一颗星球" onClick={()=>move(1)}><ChevronRight/></button>
     </div>
