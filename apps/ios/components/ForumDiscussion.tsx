@@ -33,14 +33,16 @@ function ReplyPanel({ reply, focused }: { reply: ForumReply; focused?: boolean }
   </View>
 }
 
-export function ForumDiscussion({ item, login, update, inCompany, drafts, initial, replyId }: {
+export function ForumDiscussion({ item, login, update, inCompany, drafts, initial, replyId, expanded, onToggle, beforeOpen, measure }: {
   item: ForumPost; login?: (replyTo?: string) => void
   update: (result: Pick<ForumPost, "usefulCount" | "isUseful">) => void
   inCompany: boolean; drafts: ForumDrafts; initial?: Discussion; replyId?: string
+  expanded?: boolean; onToggle: (open: boolean) => void
+  beforeOpen: () => void; measure: (y: number) => void
 }) {
   const S = useDirectoryStyles()
   const colors = useColors()
-  const [open, setOpen] = useState(() => !!initial || drafts.has("reply:" + item.id))
+  const [open, setOpen] = useState(() => expanded ?? (!!initial || drafts.has("reply:" + item.id)))
   const request = useRef(0)
   const pending = useRef(false)
   const voteLock = useRef(false)
@@ -112,12 +114,15 @@ export function ForumDiscussion({ item, login, update, inCompany, drafts, initia
   }
 
   function toggle() {
-    setOpen(previous => !previous)
+    onToggle(!open)
+    setOpen(!open)
   }
 
-  return <View style={{ gap: 9, paddingTop: 16, paddingBottom: 6, borderTopColor: colors.borderSoft, borderTopWidth: 1 }}>
+  return <View onLayout={event => measure(event.nativeEvent.layout.y)}
+    style={{ gap: 9, paddingTop: 16, paddingBottom: 6, borderTopColor: colors.borderSoft, borderTopWidth: 1 }}>
     <View style={S.row}>
       <Pressable style={{ flexShrink: 1 }} accessibilityRole="link" hitSlop={8} onPress={() => {
+        beforeOpen()
         if (inCompany) router.push(`/company/${item.companyId}`)
         else router.push({ pathname: "/community", params: { companyId: item.companyId, name: item.companyName } })
       }}>

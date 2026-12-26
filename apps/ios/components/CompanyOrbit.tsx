@@ -35,7 +35,7 @@ function Planet({ seed }: { seed: number }) {
   </Svg>
 }
 
-export function CompanyOrbit({ posts }: { posts: ForumPost[] }) {
+export function CompanyOrbit({ posts, beforeOpen }: { posts: ForumPost[]; beforeOpen: () => void }) {
   const S = useDirectoryStyles()
   const companies = new Map(posts.filter(item => item.status === "visible").map(item => [item.companyId, item.companyName]))
   if (!companies.size) return null
@@ -44,7 +44,7 @@ export function CompanyOrbit({ posts }: { posts: ForumPost[] }) {
       {Array.from(companies, ([companyId, name]) =>
         <Pressable key={companyId} accessibilityRole="link" accessibilityLabel={name + "社区"}
           style={({ pressed }) => [{ alignItems: "center", width: 82 }, pressed && { opacity: 0.65 }]}
-          onPress={() => router.push({ pathname: "/community", params: { companyId, name } })}>
+          onPress={() => { beforeOpen(); router.push({ pathname: "/community", params: { companyId, name } }) }}>
           <Planet seed={Array.from(companyId).reduce((sum, c) => sum + c.charCodeAt(0), 0)} />
           <Text numberOfLines={1} style={[S.emphasis, { maxWidth: 82, fontSize: 13 }]}>{name}</Text>
         </Pressable>)}

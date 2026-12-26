@@ -256,3 +256,322 @@ test("company lookup restores the expanded monthly leaderboard and avoids a seco
   expect(boards).toBe(1)
   expect(errors).toEqual([])
 })
+
+const directoryCompanies = Array.from({ length: 36 }, (_, index) => {
+  const name = "样本公司" + (index + 1)
+  return { ...company, id: "sample-" + (index + 1), name, shortName: name }
+})
+
+function directoryHistory(url, request) {
+  if (request.method() !== "GET") return
+  if (url.pathname === "/api/companies/search") {
+    const second = url.searchParams.get("page") === "2"
+    return { json: {
+      companies: second ? directoryCompanies.slice(24) : directoryCompanies.slice(0, 24),
+      cities: ["上海"], total: directoryCompanies.length, nextPage: second ? null : 2,
+    } }
+  }
+  if (url.pathname === "/api/companies/leaderboard") {
+    const leaders = directoryCompanies.slice(0, 20).map(item => ({ ...item, score: 4.6, reviewCount: 4 }))
+    return { json: { year: period, month: { label: "本月", leaders } } }
+  }
+  const item = directoryCompanies.find(row => url.pathname === "/api/companies/" + row.id)
+  if (item) return { json: { company: item } }
+  if (url.pathname.endsWith("/ratings")) return { json: { mine: null, summary: { stars: 4.6, count: 4 } } }
+  if (url.pathname.endsWith("/reviews")) return { json: { reviews: [] } }
+}
+
+async function openScrolledItem(item) {
+  await item.scrollIntoViewIfNeeded()
+  await expect(item).toBeInViewport({ ratio: 0.9 })
+  const { y } = await item.boundingBox()
+  await item.click()
+  return y
+}
+
+async function expectRestoredPosition(item, y) {
+  // Never scroll after back. An off-screen card is still "visible" to Playwright.
+  await expect(item).toBeInViewport({ ratio: 0.9 })
+  await expect.poll(async () => Math.abs((await item.boundingBox())?.y - y)).toBeLessThan(20)
+}
+
+test("browser back restores the ninth company on the second filtered page after opening ratings", async ({ page }) => {
+  const errors = await phone(page, directoryHistory)
+  await page.goto("/search")
+  const field = page.getByRole("textbox", { name: "搜索公司" })
+  await field.fill("样本")
+  await button(page, "地区，全部地区").click()
+  await button(page, "上海").click()
+  await button(page, "排序，评价最多").click()
+  await button(page, "评分最高").click()
+  await button(page, "下一页").click()
+  await expect(page.getByText("第 2 页", { exact: true })).toBeVisible()
+  const rate = button(page, "给样本公司33打分")
+  const y = await openScrolledItem(rate)
+  await expect(page).toHaveURL(/\/company\/sample-33\/ratings$/)
+  await expect(button(page, "登录后打分")).toBeVisible()
+  await page.goBack({ waitUntil: "domcontentloaded" })
+  await expect(page).toHaveURL(/\/search(?:\?|$)/)
+  await expect(page.getByText("第 2 页", { exact: true })).toBeVisible()
+  await expect(field).toHaveValue("样本")
+  await expect(button(page, "地区，上海")).toBeVisible()
+  await expect(button(page, "排序，评分最高")).toBeVisible()
+  await expectRestoredPosition(rate, y)
+  expect(errors).toEqual([])
+})
+
+test("browser back restores the ninth company in the expanded monthly leaderboard", async ({ page }) => {
+  const errors = await phone(page, directoryHistory)
+  await page.goto("/search")
+  await button(page, "本月").click()
+  await button(page, "查看前 20 名").click()
+  const ninth = page.getByRole("link", { name: /^第 9 名，样本公司9，/ })
+  const y = await openScrolledItem(ninth)
+  await expect(page).toHaveURL(/\/company\/sample-9$/)
+  await expect(button(page, "公司社区")).toBeVisible()
+  await page.goBack({ waitUntil: "domcontentloaded" })
+  await expect(page).toHaveURL(/\/search(?:\?|$)/)
+  await expect(button(page, "本月")).toHaveAttribute("aria-pressed", "true")
+  await expect(page.getByRole("link", { name: /^第 [0-9]+ 名/ })).toHaveCount(20)
+  await expectRestoredPosition(ninth, y)
+  expect(errors).toEqual([])
+})
+
+async function startReview(page) {
+  await page.goto("/submit?companyId=" + id)
+  await expect(button(page, "下一步")).toBeDisabled()
+  await button(page, "实习生").click()
+  await button(page, "下一步").click()
+  await expect(button(page, "下一步")).toBeDisabled()
+  await button(page, "方向分 0 分").click()
+  await button(page, "成长空间").click()
+  await button(page, "成长空间 8 分").click()
+  await button(page, "下一步").click()
+  await page.getByLabel("一句话短评", { exact: true }).fill("新人有专人带教")
+  await page.getByLabel("真实体验", { exact: true }).fill("刚入职时有师兄每周定期帮我整理工作计划，项目结束后也会一起复盘。")
+  await button(page, "下一步").click()
+  await expect(button(page, "提交评价")).toBeDisabled()
+  for (let index = 0; index < 6; index++) {
+    await expect(button(page, "提交评价")).toBeDisabled()
+    await page.getByTestId("submit-safety-" + index).click()
+  }
+  await expect(button(page, "提交评价")).toBeEnabled()
+}
+
+test("long reviews publish only deliberate scores and keep the form after a rate limit", async ({ page }) => {
+  const writes = []
+  const errors = await phone(page, (url, request) => {
+    if (url.pathname === "/api/auth/me") return { json: { user: member } }
+    if (url.pathname === "/api/reviews" && request.method() === "POST") {
+      const payload = request.postDataJSON()
+      writes.push(payload)
+      if (writes.length === 1) return { status: 429, json: { error: "Daily review submission limit reached" } }
+      const review = {
+        ...payload, id: "review", directionScore: String(payload.directionScore), authorLabel: "匿名实习生", status: "pending_review",
+        usefulCount: 0, discussionCount: 0, tags: [], publicAuthor: {
+          label: "匿名实习生", role: "intern", verificationLevel: "none", verifiedForCompany: false,
+        }, createdAt: "2026-01-01T00:00:00Z",
+      }
+      return { status: 201, json: { message: "评价已提交，等待审核", review } }
+    }
+  })
+  await startReview(page)
+  await button(page, "提交评价").click()
+  await expect(page.getByText(/提交过于频繁/)).toBeVisible()
+  await expect(page.getByText("新人有专人带教", { exact: true })).toBeVisible()
+  await button(page, "提交评价").click()
+  await expect(page.getByText("评价已提交，等待审核")).toBeVisible()
+  await expect(page.getByText(/方向值|立即验证|在场徽章/)).toHaveCount(0)
+  expect(writes).toHaveLength(2)
+  expect(writes[1]).toEqual(writes[0])
+  expect(writes[1]).toMatchObject({ companyId: id, directionScore: 0, recommendToJoin: false, authorRole: "intern" })
+  expect(writes[1].ratingDimensions).toEqual({ growth: 4 })
+  expect(writes[1].questionnaire).toEqual({ tags: [], salaryRange: null, growthScore: 8 })
+  expect(errors).toEqual([])
+})
+
+test("long review rechecks its owner on return and never sends a draft under another account", async ({ page }) => {
+  let user = member
+  const errors = await phone(page, url => {
+    if (url.pathname === "/api/auth/me") return { json: { user } }
+  })
+  await page.goto("/submit")
+  const select = page.getByTestId("submit-company-option-" + id)
+  await select.click()
+  await page.getByLabel("岗位", { exact: true }).fill("仅原账号可见的岗位草稿")
+  await tab(page, "我的").click()
+  const entry = page.getByRole("link", { name: "写匿名评价" })
+  await entry.click()
+  await expect(page.getByLabel("岗位", { exact: true })).toHaveValue("仅原账号可见的岗位草稿")
+  await tab(page, "我的").click()
+  await expect(entry).toBeVisible()
+  user = { ...member, id: "another-account", displayName: "另一位用户" }
+  await entry.click()
+  await select.click()
+  await expect(page.getByLabel("岗位", { exact: true })).toHaveValue("")
+  await startReview(page)
+  user = member
+  await button(page, "提交评价").click()
+  await expect(button(page, "下一步")).toBeDisabled()
+  await expect(page.getByText("新人有专人带教")).toHaveCount(0)
+  expect(errors).toEqual([])
+})
+
+test("browser back restores the expanded second-page community post and its private reply draft", async ({ page }) => {
+  const posts = Array.from({ length: 16 }, (_, index) => ({
+    id: "post-" + index, companyId: "company-" + index, companyName: "示例企业" + index,
+    category: "question", title: "第 " + index + " 篇职场讨论", content: "想知道这个团队的工作方式，欢迎补充。",
+    status: "visible", authorLabel: "匿名成员", isMine: false, createdAt: "2026-01-01T00:00:00Z",
+    usefulCount: 16 - index, replyCount: 1, isUseful: false,
+  }))
+  const errors = await phone(page, url => {
+    if (url.pathname === "/api/auth/me") return { json: { user: member } }
+    if (url.pathname === "/api/forum/posts" && url.searchParams.get("sort") === "useful") {
+      const second = url.searchParams.has("cursor")
+      return { json: { posts: second ? posts.slice(8) : posts.slice(0, 8), nextCursor: second ? null : "next" } }
+    }
+    if (url.pathname === "/api/forum/posts/post-10") return { json: {
+      post: posts[10], myReplies: [], nextCursor: null,
+      replies: [{ id: "reply", content: "团队会一起复盘。", authorLabel: "匿名", status: "visible", isMine: false, isPostAuthor: false }],
+    } }
+  })
+  await page.goto("/")
+  await tab(page, "最多赞同").click()
+  await button(page, "更多讨论").click()
+  await page.getByText(posts[10].title, { exact: true }).click()
+  await expect(page.getByText("团队会一起复盘。")).toBeVisible()
+  const draft = page.getByLabel("回复内容", { exact: true })
+  await draft.fill("这条回复还未发送")
+  const companyLink = page.getByRole("link", { name: /^示例企业10\s*›/ })
+  const y = await openScrolledItem(companyLink)
+  await expect(page.getByText("公司社区", { exact: true })).toBeVisible()
+  await page.goBack({ waitUntil: "domcontentloaded" })
+  await expect(tab(page, "最多赞同")).toHaveAttribute("aria-selected", "true")
+  await expect(page.getByText("团队会一起复盘。")).toBeInViewport()
+  await expect(draft).toHaveValue("这条回复还未发送")
+  await expectRestoredPosition(companyLink, y)
+  expect(errors).toEqual([])
+})
+
+for (const back of ["app", "browser"]) {
+  test("my ratings refetches open pages on " + back + " back and discards them when accounts change", async ({ page }) => {
+    let owner = member
+    let stars = 3
+    const cursors = []
+    const errors = await phone(page, url => {
+      if (url.pathname === "/api/auth/me") return { json: { user: owner } }
+      if (url.pathname === "/api/me/ratings") {
+        const cursor = url.searchParams.get("cursor")
+        cursors.push(cursor)
+        const updatedAt = "2026-01-02T00:00:00Z"
+        const ratings = cursor ? [{ companyId: id, companyName: company.name, stars, updatedAt }]
+          : Array.from({ length: 12 }, (_, i) => ({ companyId: "first-" + i, companyName: "首批公司" + i, stars: 5, updatedAt }))
+        return { json: { ratings, nextCursor: cursor ? null : "next" } }
+      }
+      if (url.pathname.endsWith("/ratings")) return { json: { mine: null, summary: { stars: 4.6, count: 4 } } }
+    })
+    async function returnToList() {
+      if (back === "browser") await page.goBack({ waitUntil: "domcontentloaded" })
+      else await button(page, "返回").click()
+      await expect(page).toHaveURL(/\/me$/)
+    }
+    await page.goto("/me")
+    const list = button(page, "我的打分")
+    const later = page.getByRole("link", { name: /示例公司/ })
+    await list.click()
+    await button(page, "更多打分").click()
+    await expect(later).toContainText("3 星")
+    const y = await openScrolledItem(later)
+    await button(page, "总体评分 3 星").waitFor()
+    stars = 4
+    await returnToList()
+    await expect(list).toHaveAttribute("aria-expanded", "true")
+    await expect(later).toContainText("4 星")
+    await expectRestoredPosition(later, y)
+    await later.click()
+    await button(page, "总体评分 3 星").waitFor()
+    owner = { ...member, id: "other", displayName: "另一位成员" }
+    await returnToList()
+    await expect(page.getByText(owner.displayName)).toBeVisible()
+    await expect(list).toHaveAttribute("aria-expanded", "false")
+    await expect(page.getByRole("link", { name: /首批公司/ })).toHaveCount(0)
+    await expect(later).toHaveCount(0)
+    expect(cursors).toEqual([null, "next", null, "next"])
+    expect(errors).toEqual([])
+  })
+}
+
+test("browser back restores guest rating choices only for a guest on the original entry", async ({ page }) => {
+  let user = null
+  const errors = await phone(page, (url, request) => {
+    if (url.pathname === "/api/auth/me") return { json: { user } }
+    if (url.pathname.endsWith("/ratings") && request.method() === "GET") {
+      return { json: { mine: null, summary: { stars: 4.6, count: 4 } } }
+    }
+  })
+  await page.goto("/company/" + id + "/ratings")
+  await button(page, "前员工").click()
+  await button(page, "总体评分 3 星").click()
+  await button(page, "成长空间 4 星").click()
+  await button(page, "登录后打分").click()
+  await expect(page).toHaveURL(/\/login\?/)
+  await page.goBack({ waitUntil: "domcontentloaded" })
+  await expect(page.getByText("已选 3 / 7")).toBeVisible()
+  await expect(button(page, "总体评分 3 星")).toHaveAttribute("aria-pressed", "true")
+  await expect(button(page, "成长空间 4 星")).toHaveAttribute("aria-pressed", "true")
+  await button(page, "登录后打分").click()
+  await expect(page).toHaveURL(/\/login\?/)
+  user = member
+  await page.goBack({ waitUntil: "domcontentloaded" })
+  await expect(page.getByText("已选 0 / 7")).toBeVisible()
+  await expect(button(page, "恢复草稿")).toHaveCount(0)
+  expect(errors).toEqual([])
+})
+
+test("long review draft survives a short session expiry only after the same member signs back in", async ({ page }) => {
+  let expired = false
+  const errors = await phone(page, (url, request) => {
+    if (url.pathname === "/api/auth/me" && !request.headers().authorization) return { json: { user: expired ? null : member } }
+  })
+  await startReview(page)
+  expired = true
+  await button(page, "提交评价").click()
+  await expect(page.getByText("登录后继续写匿名评价")).toBeVisible()
+  const location = new URL(page.url())
+  expect(location.searchParams.get("next")).toBe("/submit?companyId=" + id)
+  expect(await page.evaluate(() => JSON.stringify([history.state, localStorage, sessionStorage]))).not.toContain("新人有专人带教")
+  await signIn(page)
+  await expect(page.getByText("新人有专人带教")).toBeVisible()
+  await expect(button(page, "提交评价")).toBeEnabled()
+  expect(errors).toEqual([])
+})
+
+test("changing review company asks before clearing, distinguishes empty search and network errors", async ({ page }) => {
+  let failed = false
+  const errors = await phone(page, url => {
+    if (url.pathname === "/api/auth/me") return { json: { user: member } }
+    if (url.pathname !== "/api/companies/search") return
+    if (url.searchParams.get("q") === "没有匹配") return { json: { companies: [], cities: [], total: 0, nextPage: null } }
+    if (!failed) { failed = true; return { status: 503, json: { error: "unavailable" } } }
+  })
+  await page.goto("/submit?companyId=" + id)
+  const job = page.getByLabel("岗位", { exact: true })
+  await job.fill("旧岗位")
+  await button(page, "更换公司").click()
+  await button(page, "保留评价").click()
+  await expect(job).toHaveValue("旧岗位")
+  await button(page, "更换公司").click()
+  await button(page, "确认更换").click()
+  await expect(page.getByText(/无法加载公司/)).toBeVisible()
+  await button(page, "重新加载").click()
+  await expect(page.getByTestId("submit-company-option-" + id)).toBeVisible()
+  await expect(page.getByText(/没有匹配的公司/)).toHaveCount(0)
+  const query = page.getByLabel("搜索公司", { exact: true })
+  await query.fill("没有匹配")
+  await expect(page.getByText(/没有匹配的公司/)).toBeVisible()
+  await expect(button(page, "提交公司信息")).toHaveCount(0)
+  await query.fill("示例")
+  await page.getByTestId("submit-company-option-" + id).click()
+  await expect(job).toHaveValue("")
+  expect(errors).toEqual([])
+})

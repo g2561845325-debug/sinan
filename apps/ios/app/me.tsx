@@ -1,4 +1,4 @@
-import { useCallback, useState } from "react"
+import { useCallback, useRef, useState } from "react"
 import { ActivityIndicator, Linking, Platform, Pressable, ScrollView, Switch, Text, View } from "react-native"
 import { useFocusEffect, router } from "expo-router"
 import Constants from "expo-constants"
@@ -13,6 +13,10 @@ import { MyRatings } from "../components/MyRatings"
 import { SolidInput } from "../components/SolidInput"
 import { SolidTopbar } from "../components/SinanPrimitives"
 import { deleteAccount, forumUnreadCount, getSession, getWebUrl, logout, type SessionUser } from "../lib/api"
+import { createHistoryReturn } from "../lib/historyReturn"
+
+type RatingsPosition = { owner: string; pages: number; offset: number }
+const ratingsReturn = createHistoryReturn<RatingsPosition>()
 
 function Row({ title, icon: Icon, onPress, expanded, unread }: {
   title: string; icon: LucideIcon; onPress: () => void; expanded?: boolean; unread?: number
@@ -55,14 +59,29 @@ export default function MeScreen() {
   const [confirmation, setConfirmation] = useState("")
   const [expanded, setExpanded] = useState(false)
   const [busy, setBusy] = useState<"delete" | "logout">()
+  const scroll = useRef<ScrollView>(null)
+  const scrollY = useRef(0)
+  const [position, setPosition] = useState<RatingsPosition>()
 
   useFocusEffect(useCallback(() => {
     let active = true
     setLoading(true)
     setFailed(false)
     getSession()
-      .then(session => { if (active) setUser(session) })
-      .catch(() => { if (active) { setUser(null); setFailed(true) } })
+      .then(session => {
+        if (!active) return
+        const previous = ratingsReturn.read()
+        ratingsReturn.clear()
+        setPosition(previous && previous.owner === session?.id ? previous : undefined)
+        setUser(session)
+      })
+      .catch(() => {
+        if (!active) return
+        ratingsReturn.clear()
+        setPosition(undefined)
+        setUser(null)
+        setFailed(true)
+      })
       .finally(() => { if (active) setLoading(false) })
     return () => {
       active = false
@@ -80,6 +99,7 @@ export default function MeScreen() {
     try {
       if (action === "delete") await deleteAccount()
       else await logout()
+      setPosition(undefined)
       setUser(null)
       router.replace(action === "delete" ? "/" : "/login")
     } catch (cause) {
@@ -95,7 +115,8 @@ export default function MeScreen() {
   const group = [S.card, { gap: 0, paddingVertical: 4 }]
   return <View style={S.screen}>
     <SolidTopbar title="我的" />
-    <ScrollView contentContainerStyle={S.body} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets>
+    <ScrollView ref={scroll} scrollEventThrottle={16} onScroll={event => { scrollY.current = event.nativeEvent.contentOffset.y }}
+      contentContainerStyle={S.body} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets>
       {loading ? <ActivityIndicator /> : failed ?
         <Action label="无法读取账号，点此重试" onPress={() => setRetry(n => n + 1)} /> :
         <View style={{ gap: 18, paddingVertical: 8 }}>
@@ -115,8 +136,14 @@ export default function MeScreen() {
         </View>}
       <View style={group}>
         <Row icon={Star} title="给我的公司打分" onPress={() => router.push({ pathname: "/search", params: { intent: "rate" } })} />
+        {user && <MyRatings key={user.id} active={!loading} initial={position}
+          rememberOffset={pages => {
+            const offset = scrollY.current
+            ratingsReturn.save({ owner: user.id, pages, offset })
+            return offset
+          }}
+          restoreOffset={y => scroll.current?.scrollTo({ y, animated: false })} />}
         {user && !loading && <>
-          <MyRatings key={user.id} />
           <MessageRow key={"messages-" + user.id} />
           <Row icon={MessageCircle} title="我的帖子" onPress={() => router.push({ pathname: "/community", params: { feed: "mine" } })} />
           <Row icon={UsersRound} title="关注的公司动态" onPress={() => router.push({ pathname: "/community", params: { feed: "following" } })} />

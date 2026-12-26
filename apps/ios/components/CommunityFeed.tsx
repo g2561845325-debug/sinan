@@ -1,6 +1,7 @@
 import { useCallback, useRef, useState } from "react"
-import { ActivityIndicator, Pressable, RefreshControl, ScrollView, Text, View } from "react-native"
+import { ActivityIndicator, Platform, Pressable, RefreshControl, ScrollView, Text, View } from "react-native"
 import { router, useFocusEffect } from "expo-router"
+import { createHistoryReturn } from "../lib/historyReturn"
 import { SolidTopbar } from "./SinanPrimitives"
 import { Action, useDirectoryStyles } from "./DirectoryUI"
 import { useColors } from "./Appearance"
@@ -50,6 +51,33 @@ function FollowButton({ id, login }: { id: string; login?: () => void }) {
     disabled={busy || (!guest && !failed && value === undefined)} onPress={toggle} />
 }
 
+type FeedReturn = {
+  view: ForumView; pages: number; offset: number; writing: boolean
+  expanded: Map<string, boolean>; anchor?: { id: string; top: number }
+}
+// A second visit to a company from the feed can itself lead to a profile.
+// Keep their return positions independent. Never keep server results here.
+const homeReturn = createHistoryReturn<FeedReturn>()
+const companyReturn = createHistoryReturn<FeedReturn>()
+const personalReturn = createHistoryReturn<FeedReturn>()
+// The navigation record carries no text or identity. Its ephemeral lifetime
+// also bounds the draft reference, including when logout clears the records.
+const returningDrafts = new WeakMap<FeedReturn, { owner?: string; drafts: ForumDrafts }>()
+
+// The in-app back arrow focuses the previous tab before the browser switches
+// history entries. Wait for that switch only when returning from a link.
+function waitForBack() {
+  return new Promise<void>(resolve => {
+    const timer = setTimeout(done, 250)
+    function done() {
+      clearTimeout(timer)
+      window.removeEventListener("popstate", done)
+      resolve()
+    }
+    window.addEventListener("popstate", done)
+  })
+}
+
 type Props = { companyId?: string; name?: string; initialView?: "mine" | "following"; compose?: boolean; replyTo?: string; replyId?: string }
 
 export function CommunityFeed({ companyId, name, initialView, compose, replyTo, replyId }: Props) {
@@ -67,14 +95,54 @@ export function CommunityFeed({ companyId, name, initialView, compose, replyTo, 
   const [refresh, setRefresh] = useState(0)
   const request = useRef(0)
   const paging = useRef(false)
-  // Keep unpublished writing in this screen only. When identity changes, use a
-  // fresh map so an old in-flight submission cannot erase the next user's work.
+  // An in-flight submission must never erase the next user's work.
   const [drafts, setDrafts] = useState<ForumDrafts>(() => new Map())
   const owner = useRef<string | undefined>(undefined)
   const [checking, setChecking] = useState(true)
   const [discussion, setDiscussion] = useState<Discussion>()
   const personal = view === "following" || view === "mine"
   const filtered = !!initialView || !!replyTo
+
+  const history = companyId ? companyReturn : filtered ? personalReturn : homeReturn
+  const localReturn = useRef<FeedReturn | undefined>(undefined)
+  const leftViaLink = useRef(false)
+  const requestedView = useRef<ForumView>(initialView ?? "latest")
+  const scroll = useRef<ScrollView>(null)
+  const offset = useRef(0)
+  const pages = useRef(1)
+  const expanded = useRef(new Map<string, boolean>())
+  const rows = useRef(new Map<string, number>())
+  const listTop = useRef<number | undefined>(undefined)
+  const restore = useRef<Pick<FeedReturn, "offset" | "anchor"> | undefined>(undefined)
+  const retryPosition = useRef<typeof restore.current>(undefined)
+
+  function beforeOpen(id?: string) {
+    if (checking) return
+    const y = id ? rows.current.get(id) : undefined
+    const anchor = id && y !== undefined && listTop.current !== undefined
+      ? { id, top: listTop.current + y - offset.current } : undefined
+    const position = {
+      view, writing, anchor, offset: offset.current, pages: Math.min(4, pages.current),
+      expanded: new Map([...expanded.current].slice(-12)),
+    }
+    returningDrafts.set(position, { owner: user, drafts: drafts.size <= 20 ? drafts : new Map([...drafts].slice(-20)) })
+    leftViaLink.current = true
+    if (Platform.OS === "web") history.save(position)
+    else localReturn.current = position
+  }
+
+  function restoreOffset() {
+    const saved = restore.current
+    if (!saved || listTop.current === undefined) return
+    let y = saved.offset
+    if (saved.anchor) {
+      const row = rows.current.get(saved.anchor.id)
+      if (row === undefined) return
+      y = listTop.current + row - saved.anchor.top
+    }
+    restore.current = undefined
+    scroll.current?.scrollTo({ y: Math.max(0, y), animated: false })
+  }
 
   useFocusEffect(useCallback(() => {
     const current = ++request.current
@@ -83,23 +151,45 @@ export function CommunityFeed({ companyId, name, initialView, compose, replyTo, 
     setBusy(true)
     setMoreFailed(false)
     setFailed(undefined)
-    // Load public data in parallel with the session, gate private feeds on identity.
-    const session = getSession().then(viewer => {
+    listTop.current = undefined
+    rows.current.clear()
+    restore.current = undefined
+    retryPosition.current = undefined
+    let interrupted = false
+    let saved: FeedReturn | undefined
+    const returning = leftViaLink.current || !!history.read()
+    const transition = Platform.OS === "web" && returning && !history.read() ? waitForBack() : undefined
+    // A browser Back can recreate this screen. Confirm the current viewer
+    // before using the prior filter, open discussions or in-memory drafts.
+    const session = Promise.all([getSession(), transition]).then(([viewer]) => {
       if (current !== request.current) return null
-      if (owner.current !== viewer?.id) {
-        owner.current = viewer?.id
+      const candidate = Platform.OS === "web" ? history.read() : localReturn.current
+      const prior = candidate && returningDrafts.get(candidate)
+      if (candidate && prior && prior.owner === viewer?.id) {
+        saved = candidate
+        requestedView.current = saved.view
+        setView(saved.view)
+        setDrafts(prior.drafts)
+        setWriting(saved.writing)
+      } else if (owner.current !== viewer?.id || returning) {
+        if (returning) {
+          requestedView.current = initialView ?? "latest"
+          setView(requestedView.current)
+          history.clear()
+        }
         setDrafts(new Map())
-        setNote("")
         setWriting(!!compose)
+        setNote("")
         setPosts([])
       }
+      expanded.current = saved?.expanded ?? new Map()
+      localReturn.current = undefined
+      leftViaLink.current = false
+      owner.current = viewer?.id
       setUser(viewer?.id)
-      setChecking(false)
       return viewer
     })
     async function loadFeed() {
-      // A reply after login can belong to a later page or an older sort.
-      // Resolve the intended post directly rather than searching the first page.
       if (replyTo) {
         const detail = await forumThread(replyTo, undefined, replyId)
         if (detail.post?.id !== replyTo || !Array.isArray(detail.replies) || !Array.isArray(detail.myReplies)) {
@@ -107,16 +197,48 @@ export function CommunityFeed({ companyId, name, initialView, compose, replyTo, 
         }
         return { posts: [detail.post], nextCursor: null, detail }
       }
-      if (personal && !(await session)) return null
-      const result = await forumFeed(companyId, undefined, view)
-      if (!Array.isArray(result.posts)) throw new Error("社区加载失败")
-      return { ...result, detail: undefined }
+      // Fresh public feeds still load in parallel with the session.
+      if (returning || requestedView.current === "mine" || requestedView.current === "following") {
+        const viewer = await session
+        if (current !== request.current || (!viewer && requestedView.current !== "latest" && requestedView.current !== "useful")) return null
+      }
+      const sort = requestedView.current
+      const first = await forumFeed(companyId, undefined, sort)
+      if (current !== request.current) return null
+      if (!Array.isArray(first.posts)) throw new Error("社区加载失败")
+      const entries = new Map(first.posts.map(item => [item.id, item]))
+      let cursor = first.nextCursor
+      pages.current = 1
+      while (cursor && saved && pages.current < saved.pages) {
+        try {
+          const next = await forumFeed(companyId, cursor, sort)
+          if (current !== request.current) return null
+          if (!Array.isArray(next.posts) || cursor === next.nextCursor) throw new Error("分页加载失败")
+          next.posts.forEach(post => entries.set(post.id, post))
+          cursor = next.nextCursor
+          pages.current++
+        } catch (cause) {
+          if (current !== request.current) return null
+          if (cause instanceof ApiError && cause.status === 401) throw cause
+          interrupted = true
+          setMoreFailed(true)
+          break
+        }
+      }
+      return { posts: Array.from(entries.values()), nextCursor: cursor, detail: undefined }
     }
     Promise.all([session, loadFeed()]).then(([, result]) => {
       if (current !== request.current) return
-      setPosts(result?.posts ?? [])
+      const loaded = result?.posts ?? []
+      const target = saved?.anchor
+      if (saved && target && !loaded.some(item => item.id === target.id)) {
+        restore.current = { offset: saved.offset }
+        if (interrupted) retryPosition.current = { offset: saved.offset, anchor: target }
+      } else restore.current = saved
+      setPosts(loaded)
       setDiscussion(result?.detail)
       setCursor(result?.nextCursor ?? null)
+      setChecking(false)
     }).catch(cause => {
       if (current !== request.current) return
       setFailed(cause instanceof ApiError && cause.status === 404 ? "missing" : "failed")
@@ -125,13 +247,11 @@ export function CommunityFeed({ companyId, name, initialView, compose, replyTo, 
     }).finally(() => { if (current === request.current) setBusy(false) })
     return () => {
       request.current++
-      if (replyTo) {
-        setChecking(true)
-        setPosts([])
-        setDiscussion(undefined)
-      }
+      setChecking(true)
+      setPosts([])
+      setDiscussion(undefined)
     }
-  }, [companyId, compose, refresh, personal, replyTo, replyId, view]))
+  }, [companyId, compose, refresh, history, initialView, replyTo, replyId]))
 
   async function more() {
     if (!cursor || busy || paging.current) return
@@ -143,6 +263,12 @@ export function CommunityFeed({ companyId, name, initialView, compose, replyTo, 
       const data = await forumFeed(companyId, cursor, view)
       if (current !== request.current) return
       if (!Array.isArray(data.posts) || data.nextCursor === cursor) throw new Error("分页加载失败")
+      const pending = retryPosition.current
+      if (pending && data.posts.some(item => item.id === pending.anchor?.id)) {
+        restore.current = pending
+        retryPosition.current = undefined
+      } else if (!data.nextCursor) retryPosition.current = undefined
+      pages.current++
       setPosts(list => Array.from(new Map([...list, ...data.posts].map(item => [item.id, item])).values()))
       setCursor(data.nextCursor)
     } catch { if (current === request.current) setMoreFailed(true) }
@@ -152,6 +278,14 @@ export function CommunityFeed({ companyId, name, initialView, compose, replyTo, 
         setBusy(false)
       }
     }
+  }
+
+  function refreshFeed() {
+    // Back/Forward may revisit the same entry more than once. A deliberate
+    // refresh or sort change starts a new reading position for this entry.
+    if (history.read()) history.clear()
+    leftViaLink.current = false
+    setRefresh(n => n + 1)
   }
 
   function login(write = false, postId?: string) {
@@ -164,11 +298,12 @@ export function CommunityFeed({ companyId, name, initialView, compose, replyTo, 
     if (write) params.set("compose", "1")
     if (personal && !postId) params.set("feed", view)
     const next = params.toString() ? "/community?" + params : "/"
+    beforeOpen(postId)
     router.push({ pathname: "/login", params: { next } })
   }
 
   function composePost() {
-    if (!companyId) return router.push({ pathname: "/search", params: { intent: "post" } })
+    if (!companyId) { beforeOpen(); return router.push({ pathname: "/search", params: { intent: "post" } }) }
     if (!user) return login(true)
     setNote("")
     setWriting(v => !v)
@@ -178,10 +313,20 @@ export function CommunityFeed({ companyId, name, initialView, compose, replyTo, 
   const title = replyTo ? "帖子讨论" : view === "mine" ? labels.mine : filtered ? "关注的公司动态" : companyId ? name || "公司社区" : "在场"
   return <View style={S.screen}>
     <SolidTopbar title={title} back={!!companyId || filtered} right={replyTo ? undefined : companyId
-      ? <Action label="给公司打分" onPress={() => router.push(`/company/${companyId}/ratings`)} />
+      ? <Action label="给公司打分" onPress={() => { beforeOpen(); router.push(`/company/${companyId}/ratings`) }} />
       : <Action active label="＋ 发帖" accessibilityLabel="发帖" onPress={composePost} />} />
-    <ScrollView contentContainerStyle={[S.body, { gap: 10 }]} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets
-      refreshControl={<RefreshControl refreshing={busy && !posts.length} tintColor={colors.muted} onRefresh={() => setRefresh(n => n + 1)} />}>
+    <ScrollView ref={scroll} scrollEventThrottle={16} onScroll={event => {
+      const { contentOffset, contentSize, layoutMeasurement } = event.nativeEvent
+      offset.current = Math.max(0, contentOffset.y)
+      // An interrupted return lands at the end of the available pages. Do
+      // not move the reader again on retry if they have since scrolled away.
+      if (!restore.current && retryPosition.current) {
+        const end = Math.max(0, contentSize.height - layoutMeasurement.height)
+        if (Math.abs(offset.current - Math.min(end, retryPosition.current.offset)) > 12) retryPosition.current = undefined
+      }
+    }}
+      contentContainerStyle={[S.body, { gap: 10 }]} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets
+      refreshControl={<RefreshControl refreshing={busy && !posts.length} tintColor={colors.muted} onRefresh={refreshFeed} />}>
       {companyId ? <>
         <View style={S.row}>
           <Text style={[S.name, { flexShrink: 1 }]}>公司社区</Text>
@@ -196,8 +341,8 @@ export function CommunityFeed({ companyId, name, initialView, compose, replyTo, 
             setNote("讨论已提交，审核通过后公开。可在「我的帖子」中查看。")
           }} />
         </View>}
-      </> : !filtered && !checking && <CompanyOrbit posts={posts} />}
-      {!!note && <Text accessibilityLiveRegion="polite" style={S.emphasis}>{note}</Text>}
+      </> : !filtered && !checking && <CompanyOrbit posts={posts} beforeOpen={beforeOpen} />}
+      {!checking && !!note && <Text accessibilityLiveRegion="polite" style={S.emphasis}>{note}</Text>}
       {!filtered && <View accessibilityRole="tablist" style={[S.row, { justifyContent: "flex-start", gap: 20 }]}>
         {views.filter(key => !companyId || key !== "following").map(key => {
           const active = view === key
@@ -209,19 +354,23 @@ export function CommunityFeed({ companyId, name, initialView, compose, replyTo, 
               setBusy(true)
               setPosts([])
               setCursor(null)
+              requestedView.current = key
               setView(key)
+              refreshFeed()
             }}>
             <Text style={{ fontSize: 16, color: active ? colors.ink : colors.muted, fontWeight: active ? "700" : "500" }}>{labels[key]}</Text>
           </Pressable>
         })}
       </View>}
-      <View>
-        {!checking && posts.map(item => <ForumDiscussion key={item.id + (user || "")} item={item} inCompany={!!companyId}
+      {!checking && <View onLayout={event => { listTop.current = event.nativeEvent.layout.y; restoreOffset() }}>
+        {posts.map(item => <ForumDiscussion key={item.id + (user || "")} item={item} inCompany={!!companyId}
+          expanded={expanded.current.get(item.id)} onToggle={open => expanded.current.set(item.id, open)}
+          beforeOpen={() => beforeOpen(item.id)} measure={y => { rows.current.set(item.id, y); restoreOffset() }}
           drafts={drafts} initial={discussion} replyId={replyId} login={signIn} update={result => {
             if (owner.current !== user) return
             setPosts(list => list.map(post => post.id === item.id ? { ...post, ...result } : post))
           }} />)}
-      </View>
+      </View>}
       {busy ? <ActivityIndicator color={colors.muted} /> : failed ? <View style={{ gap: 12 }}>
         {replyTo && <Text accessibilityRole="alert" style={S.text}>{failed === "missing" ? "帖子已删除或暂不可见。" : "帖子暂时加载失败，请重试。"}</Text>}
         <Action label={replyTo ? "重试加载帖子" : "重新加载社区"} onPress={() => setRefresh(n => n+1)} />
