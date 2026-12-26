@@ -61,8 +61,8 @@ export function MobileReviewCard({
         title: review.summary || review.title,
         score: Number(review.directionScore) || 0,
         employment: review.employmentStatus || "匿名贡献者",
-        role: review.jobTitle || review.authorRole,
-        city: review.city || "",
+        role: review.jobTitle?.trim(),
+        city: review.city?.trim(),
         createdAt: formatRemoteDate(review.createdAt),
         verified: Boolean(review.publicAuthor?.verifiedForCompany),
         trustLevel: verification === "L2" ? 2 : verification === "L1" ? 1 : 0,
@@ -163,7 +163,7 @@ export function MobileReviewCard({
           </View>
         ) : null}
 
-        <Text style={S.footMeta}>{normalized.role}{normalized.city ? ` · ${normalized.city}` : ""} · {normalized.createdAt}</Text>
+        <Text style={S.footMeta}>{[normalized.role, normalized.city, normalized.createdAt].filter(Boolean).join(" · ")}</Text>
 
         <View style={S.actions}>
           <SolidButton

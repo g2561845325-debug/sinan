@@ -1,4 +1,4 @@
-import { useCallback, useState } from "react"
+import { useCallback, useRef, useState } from "react"
 import { ActivityIndicator, ScrollView, StyleSheet, Text, View } from "react-native"
 import { useFocusEffect, useLocalSearchParams, router } from "expo-router"
 
@@ -8,7 +8,7 @@ import { MobileReviewCard } from "../../../components/MobileReviewCard"
 import { SolidButton } from "../../../components/SolidButton"
 import { SolidCard } from "../../../components/SolidCard"
 import { SolidTopbar } from "../../../components/SinanPrimitives"
-import { getCompany, getCompanyReviews, type CompanyListItem, type ReviewListItem } from "../../../lib/api"
+import { getCompany, getCompanyReviews, onExternalSessionChange, type CompanyListItem, type CompanyReviewsPage } from "../../../lib/api"
 import { companyRecommendation, companyScore } from "../../../lib/company-metrics"
 import { themed, useColors } from "../../../components/Appearance"
 
@@ -38,7 +38,7 @@ export default function CompanyScreen() {
         <Text accessibilityRole="alert" style={S.error}>公司信息暂时无法加载。</Text>
         <SolidButton title="重新加载" variant="secondary" size="sm" onPress={() => setRetry(n => n + 1)} />
       </SolidCard> : !company || company.id !== id ? (
-        <ActivityIndicator accessibilityLabel="正在加载公司" style={S.loader} color={colors.primary} />
+        <ActivityIndicator accessibilityLabel="正在加载公司" style={S.loader} color={colors.muted} />
       ) : <>
         <CompanyIntelligencePanel company={company} />
         <CompanyReviews key={company.id} company={company} />
@@ -52,21 +52,47 @@ export default function CompanyScreen() {
 function CompanyReviews({ company }: { company: CompanyListItem }) {
   const S = useStyles()
   const colors = useColors()
-  const [reviews, setReviews] = useState<ReviewListItem[]>()
-  const [retry, setRetry] = useState(0)
-  const [failed, setFailed] = useState(false)
+  const [page, setPage] = useState<CompanyReviewsPage>()
+  const [status, setStatus] = useState<"loading" | "ready" | "failed">("loading")
+  const pending = useRef<Promise<CompanyReviewsPage> | null>(null)
 
+  const load = useCallback(async (cursor?: string) => {
+    if (cursor && pending.current) return
+    if (!cursor) setPage(undefined)
+    setStatus("loading")
+    const request = getCompanyReviews(company.id, cursor)
+    pending.current = request
+    try {
+      const batch = await request
+      if (pending.current !== request) return
+      setPage(previous => {
+        const existing = cursor && previous ? previous.reviews : []
+        const rows = new Map(existing.map(review => [review.id, review]))
+        for (const review of batch.reviews) {
+          if (!rows.has(review.id)) rows.set(review.id, review)
+        }
+        return { reviews: Array.from(rows.values()), nextCursor: batch.nextCursor }
+      })
+      setStatus("ready")
+    } catch {
+      if (pending.current === request) setStatus("failed")
+    } finally {
+      if (pending.current === request) pending.current = null
+    }
+  }, [company.id])
+
+  // Author blocks are account-specific. Refresh the server-filtered feed on
+  // return, account changes or a block, ignoring any older in-flight page.
+  const refresh = useCallback(() => { void load() }, [load])
   useFocusEffect(useCallback(() => {
-    let active = true
-    setReviews(undefined)
-    setFailed(false)
-    getCompanyReviews(company.id)
-      .then(items => { if (active) setReviews(items) })
-      .catch(() => { if (active) setFailed(true) })
-    return () => { active = false }
-  }, [company.id, retry]))
+    refresh()
+    const unsubscribe = onExternalSessionChange(refresh)
+    return () => { unsubscribe(); pending.current = null }
+  }, [refresh]))
 
-  const count = company.reviewCount ?? reviews?.length
+  const count = company.reviewCount
+  const loaded = page?.reviews.length ?? 0
+  const more = page?.nextCursor
   const samples = company.ratingSampleCount ?? company.reviewCount ?? 0
   const score = companyScore(company)
   const recommendation = companyRecommendation(company)
@@ -76,7 +102,7 @@ function CompanyReviews({ company }: { company: CompanyListItem }) {
     <View style={S.sectionHeader}>
       <View style={S.heading}>
         <Text accessibilityRole="header" style={S.sectionTitle}>公开长评价</Text>
-        {count != null && count > 0 && <Text style={S.meta}>{count} 条</Text>}
+        {count != null && count > 0 && count >= loaded && <Text style={S.meta}>共 {count} 条</Text>}
       </View>
       <SolidButton title="写匿名评价" variant="secondary" size="sm" onPress={write} />
     </View>
@@ -85,23 +111,28 @@ function CompanyReviews({ company }: { company: CompanyListItem }) {
       <Text style={S.meta}>{samples} 份样本</Text>
       {recommendation !== "—" && <Text style={S.meta}>{recommendation} 推荐入职</Text>}
     </View>}
-    {failed ? <SolidCard variant="subtle" style={S.card}>
-      <Text accessibilityRole="alert" style={S.error}>长评价暂时无法加载。</Text>
-      <SolidButton title="重试加载评价" variant="secondary" size="sm" onPress={() => setRetry(n => n + 1)} />
-    </SolidCard> : !reviews ? <ActivityIndicator accessibilityLabel="正在加载评价" color={colors.muted} />
-      : reviews.length === 0 ? <SolidCard variant="subtle" style={S.card}>
-        <Text style={S.label}>{count ? "暂无可查看的长评价" : "还没有公开的长评价"}</Text>
-        <Text style={S.meta}>你可以单独打分，也可以写下自己的工作经历。</Text>
-      </SolidCard> : reviews.map(review =>
-        <MobileReviewCard
-          key={review.id}
-          review={review}
-          companyId={company.id}
-          showDetailLink={false}
-          showDiscussionAction={false}
-          onBlocked={() => setReviews(current => current?.filter(item => item.id !== review.id))}
-        />
-      )}
+    {page?.reviews.map(review =>
+      <MobileReviewCard
+        key={review.id}
+        review={review}
+        companyId={company.id}
+        showDetailLink={false}
+        showDiscussionAction={false}
+        onBlocked={refresh}
+      />
+    )}
+    {page && !loaded && !more && <SolidCard variant="subtle" style={S.card}>
+      <Text style={S.label}>{count ? "暂无可查看的长评价" : "还没有公开的长评价"}</Text>
+      <Text style={S.meta}>你可以单独打分，也可以写下自己的工作经历。</Text>
+    </SolidCard>}
+    {page && (more || (loaded > 0 && loaded !== count)) && <Text accessibilityLiveRegion="polite" style={S.progress}>
+      {!loaded ? "这一页暂无可见评价" : more ? `已加载 ${loaded} 条` : `当前可见 ${loaded} 条`}
+    </Text>}
+    {status === "failed" ? <SolidCard variant="subtle" style={S.card}>
+      <Text accessibilityRole="alert" style={S.error}>{more ? "更多评价暂时无法加载。" : "长评价暂时无法加载。"}</Text>
+      <SolidButton title="重试加载评价" variant="secondary" size="sm" onPress={() => void load(more ?? undefined)} />
+    </SolidCard> : status === "loading" ? <ActivityIndicator accessibilityLabel="正在加载评价" color={colors.muted} />
+      : more && <SolidButton title="加载更多评价" variant="secondary" onPress={() => void load(more)} />}
   </View>
 }
 
@@ -117,5 +148,6 @@ const useStyles = themed(colors => StyleSheet.create({
   sectionTitle: { fontSize: 18, fontWeight: "800", color: colors.ink },
   label: { color: colors.ink, fontSize: 14, fontWeight: "700", lineHeight: 21 },
   meta: { fontSize: 13, color: colors.muted, lineHeight: 20 },
+  progress: { color: colors.muted, fontSize: 13, lineHeight: 20, textAlign: "center" },
   summary: { flexDirection: "row", flexWrap: "wrap", alignItems: "baseline", columnGap: 12, rowGap: 4 },
 }))

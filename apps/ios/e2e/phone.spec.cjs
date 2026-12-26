@@ -930,3 +930,77 @@ test("switching tabs in a company review asks before leaving and respects the re
   await expect(page.getByRole("link", { name: "写匿名评价", exact: true })).toBeVisible()
   expect(errors).toEqual([])
 })
+
+function publicCompanyReview(number) {
+  return {
+    id: "entry-" + number, companyId: id, authorRole: "former_employee", authorLabel: "匿名",
+    jobTitle: number === 1 ? "工程师" : null, city: number === 21 ? "上海" : null,
+    title: "工作经历第 " + number + " 条", content: "有两周入职培训。",
+    directionScore: "8.2", usefulCount: 1, discussionCount: 0, tags: [],
+    publicAuthor: { label: "匿名", role: "user", verificationLevel: "none", verifiedForCompany: false },
+    status: "visible", createdAt: "2026-03-01T00:00:00Z",
+  }
+}
+
+test("public company reviews keep the first 20 during retry and append only new reviews for this company", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 640 })
+  const cursors = []
+  const first = Array.from({ length: 20 }, (_, i) => publicCompanyReview(i + 1))
+  const cursor = "after+20/cursor="
+  const errors = await phone(page, (url, request) => {
+    if (request.method() !== "GET") return
+    if (url.pathname === "/api/companies/" + id) return { json: { company: { ...company, reviewCount: 21, ratingCount: 0 } } }
+    if (url.pathname === "/api/companies/" + id + "/reviews") {
+      const after = url.searchParams.get("cursor")
+      cursors.push(after)
+      if (!after) return { json: { reviews: first, nextCursor: cursor } }
+      if (cursors.length === 2) return { status: 503, json: { error: "服务暂不可用" } }
+      return { json: { nextCursor: null, reviews: [
+        first[19], { ...publicCompanyReview(22), companyId: "another-company" }, publicCompanyReview(21),
+      ] } }
+    }
+  })
+  await page.goto("/company/" + id)
+  await expect(page.getByText("共 21 条", { exact: true })).toBeVisible()
+  await expect(page.getByText("已加载 20 条", { exact: true })).toBeVisible()
+  const cards = page.getByText(/^工作经历第 [0-9]+ 条$/)
+  await expect(cards).toHaveCount(20)
+  await button(page, "加载更多评价").click()
+  await expect(page.getByRole("alert")).toContainText("更多评价暂时无法加载")
+  await expect(cards).toHaveCount(20)
+  await button(page, "重试加载评价").click()
+  await expect(cards).toHaveCount(21)
+  await expect(cards.last()).toHaveText("工作经历第 21 条")
+  await expect(page.getByText(/former_employee|^·/)).toHaveCount(0)
+  await expect(page.getByText(/^工程师 · 2026/)).toBeVisible()
+  await expect(page.getByText(/^上海 · 2026/)).toBeVisible()
+  await expect(page.getByText("工作经历第 20 条", { exact: true })).toHaveCount(1)
+  await expect(page.getByText("工作经历第 22 条", { exact: true })).toHaveCount(0)
+  await expect(button(page, "加载更多评价")).toHaveCount(0)
+  await expect(page.getByRole("alert")).toHaveCount(0)
+  expect(cursors).toEqual([null, cursor, cursor])
+  expect(errors).toEqual([])
+})
+
+test("an empty filtered review page with a cursor still allows reading the next page", async ({ page }) => {
+  const cursors = []
+  const errors = await phone(page, (url, request) => {
+    if (request.method() !== "GET") return
+    if (url.pathname === "/api/companies/" + id) return { json: { company: { ...company, reviewCount: 21, ratingCount: 0 } } }
+    if (url.pathname === "/api/companies/" + id + "/reviews") {
+      const after = url.searchParams.get("cursor")
+      cursors.push(after)
+      return { json: after ? { reviews: [publicCompanyReview(21)], nextCursor: null } : { reviews: [], nextCursor: "next" } }
+    }
+  })
+  await page.goto("/company/" + id)
+  await expect(page.getByText("这一页暂无可见评价")).toBeVisible()
+  await expect(page.getByText("还没有公开的长评价")).toHaveCount(0)
+  await button(page, "加载更多评价").click()
+  await expect(page.getByText("工作经历第 21 条")).toBeVisible()
+  await expect(page.getByText("当前可见 1 条")).toBeVisible()
+  await expect(page.getByText("共 21 条", { exact: true })).toBeVisible()
+  await expect(button(page, "加载更多评价")).toHaveCount(0)
+  expect(cursors).toEqual([null, "next"])
+  expect(errors).toEqual([])
+})

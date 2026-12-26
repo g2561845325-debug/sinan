@@ -260,9 +260,18 @@ export async function getCompany(companyId: string) {
   return result.company
 }
 
-export async function getCompanyReviews(companyId: string) {
-  const result = await request(`/api/companies/${companyId}/reviews`, {}, isReviewListApiResponse)
-  return result.reviews
+export type CompanyReviewsPage = { reviews: ReviewListItem[]; nextCursor: string | null }
+
+export async function getCompanyReviews(companyId: string, cursor?: string): Promise<CompanyReviewsPage> {
+  const query = cursor ? "?cursor=" + encodeURIComponent(cursor) : ""
+  const result = await request(`/api/companies/${encodeURIComponent(companyId)}/reviews${query}`, {}, isReviewListApiResponse)
+  // Older responses omit the cursor. Never guess one from the last visible
+  // review: the server filters blocked authors after it chooses the page.
+  const nextCursor = "nextCursor" in result ? result.nextCursor : null
+  if (nextCursor !== null && (typeof nextCursor !== "string" || !nextCursor.trim() || nextCursor === cursor)) {
+    throw new ApiError("评价分页信息无效", 502)
+  }
+  return { reviews: result.reviews.filter(review => review.companyId === companyId), nextCursor }
 }
 
 export async function getReview(reviewId: string) {
