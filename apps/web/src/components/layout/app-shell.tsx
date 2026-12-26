@@ -33,16 +33,22 @@ function LoginButton({ href }: { href: string }) {
   )
 }
 
+function isAccountEntry(pathname: string) {
+  return ["/login", "/register", "/forgot-password", "/reset-password", "/invite/"].some(path => pathname.startsWith(path))
+}
+
 function MainNav() {
   const pathname = usePathname()
   const { user } = useAuth()
   if (["/", "/community"].includes(pathname)) return null
-  const isAuthRoute = pathname.startsWith("/login") || pathname.startsWith("/register") || pathname.startsWith("/invite/")
+  const isAuthRoute = isAccountEntry(pathname)
+
+  const next = pathname === "/rate" || /^\/company\/[^/]+\/ratings$/.test(pathname) ? pathname : undefined
 
   return (
     <WebNav
       links={isAuthRoute ? [] : mainNavigation(pathname)}
-      showSearch={!['/', '/community', '/companies', '/search'].includes(pathname)}
+      showSearch={!isAuthRoute && !['/', '/community', '/companies', '/search'].includes(pathname)}
       rightSlot={
         <>
           <ThemeToggle />
@@ -53,14 +59,14 @@ function MainNav() {
                 <Link href="/me">个人主页</Link>
               </WebButton>
             </>
-          ) : (
+          ) : isAuthRoute || pathname === "/me" ? null : (
             <>
               {/^\/(community(?:\/|$)|company\/[^/]+\/community$)/.test(pathname) ? (
                 <Suspense fallback={<LoginButton href={withNext("/login", pathname)} />}>
                   <CommunityLogin pathname={pathname} />
                 </Suspense>
-              ) : <LoginButton href="/login" />}
-              {!isAuthRoute ? <WebButton asChild variant="primary" className="min-h-11"><Link href="/register">注册</Link></WebButton> : null}
+              ) : <LoginButton href={next ? withNext("/login", next) : "/login"} />}
+              <WebButton asChild variant="primary" className="min-h-11"><Link href={next ? withNext("/register", next) : "/register"}>注册</Link></WebButton>
             </>
           )}
         </>
@@ -71,7 +77,7 @@ function MainNav() {
 
 function MobileNav() {
   const pathname = usePathname()
-  if (["/login", "/register", "/forgot-password", "/reset-password", "/invite/"].some((path) => pathname.startsWith(path))) return null
+  if (isAccountEntry(pathname)) return null
   const icons = { "/community": MessageCircle, "/companies": Building2, "/me": UserRound }
   const links = mainNavigation(pathname)
   const active = links.findIndex(link => link.active)

@@ -8,9 +8,14 @@ import {
   Bookmark,
   ChevronRight,
   Lock,
-  LogIn,
+  Bell,
+  Building2,
+  CircleHelp,
+  MessageCircle,
+  Orbit,
+  UserRound,
+  type LucideIcon,
   LogOut,
-  Navigation,
   ShieldAlert,
   ShieldCheck,
   Star,
@@ -19,6 +24,7 @@ import {
   Check,
 } from "lucide-react"
 
+import { MyRatings } from "./my-ratings"
 import { WebButton } from "@/components/ui/web-button"
 import { WebSurface } from "@/components/ui/web-surface"
 import { WebEmptyState } from "@/components/ui/web-empty-state"
@@ -120,6 +126,14 @@ type DashboardData = {
 const DEFAULT_TASKS: DailyTask[] = []
 const DEFAULT_BADGES: Badge[] = []
 
+function Shortcut({ href, label, icon: Icon }: { href: string; label: string; icon: LucideIcon }) {
+  return <Link href={href} className="group flex min-h-14 min-w-0 items-center gap-3 rounded-xl px-3 py-2 text-sm font-medium transition-colors hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring">
+    <Icon className="size-[18px] shrink-0" aria-hidden />
+    <span className="flex-1">{label}</span>
+    <ChevronRight className="size-4 shrink-0 text-muted-foreground group-hover:text-foreground" aria-hidden />
+  </Link>
+}
+
 export default function MePage() {
   const workRecordsRequested = useWorkRecordsRequested()
   const { user: authUser, loading: authLoading, sessionUnavailable } = useAuth()
@@ -176,24 +190,38 @@ export default function MePage() {
 
   // ── Not logged in ──────────────────────────────────────────────────────
   if (!authLoading && !authUser) {
+    const next = workRecordsRequested ? "/me#work-records" : "/me"
     return (
-      <section className="mx-auto flex w-full max-w-5xl flex-col gap-6 px-4 py-8 sm:px-6">
-        <h1 className="text-2xl font-semibold tracking-tight">我的</h1>
-        <WebSurface variant="elevated" className="mx-auto w-full max-w-card p-8 text-center">
-          <div className="mx-auto mb-5 flex size-16 items-center justify-center rounded-2xl bg-muted">
-            <Navigation className="size-8 text-muted-foreground" />
+      <section className="mx-auto flex w-full max-w-2xl flex-col gap-6 px-4 py-5 sm:px-8 sm:py-10">
+        <h1 className="text-[26px] font-bold tracking-tight sm:text-3xl">我的</h1>
+        <div className="flex items-center gap-4">
+          <div className="grid size-14 shrink-0 place-items-center rounded-full bg-muted sm:size-16">
+            <UserRound className="size-7" strokeWidth={1.65} aria-hidden />
           </div>
-          <h2 className="text-lg font-semibold text-foreground">登录在场</h2>
-          <WebButton asChild variant="primary" size="lg" className="mt-6 w-full">
-            <Link href={withNext("/login", workRecordsRequested ? "/me#work-records" : "/me")}>
-              <LogIn className="size-4" />
-              {workRecordsRequested ? "登录后记录今天" : "登录 / 注册"}
+          <div>
+            <h2 className="text-xl font-semibold">登录在场</h2>
+            <p className="mt-1 text-sm leading-6 text-muted-foreground">关注公司，参与讨论，管理你的打分。</p>
+          </div>
+        </div>
+        <div className="grid grid-cols-2 gap-3">
+          <WebButton asChild className="rounded-full px-2">
+            <Link href={withNext("/login", next)} aria-label={workRecordsRequested ? "登录后记录今天" : "登录 / 注册"}>
+              {workRecordsRequested ? "登录后记录今天" : "登录"}
             </Link>
           </WebButton>
-          <WebButton asChild variant="secondary" className="mt-3 w-full">
-            <Link href="/cbti">测测我的工位人设</Link>
+          <WebButton asChild variant="secondary" className="rounded-full px-2">
+            <Link href={withNext("/register", next)}>注册</Link>
           </WebButton>
-        </WebSurface>
+        </div>
+        <nav aria-label="探索在场" className="rounded-2xl border border-border bg-card p-1">
+          <Shortcut href="/rate" label="给我的公司打分" icon={Star} />
+          <Shortcut href="/cbti" label="测测我的工位人设" icon={Orbit} />
+          <Shortcut href="/community?view=companies" label="发现公司社区" icon={MessageCircle} />
+        </nav>
+        <nav aria-label="支持与隐私" className="rounded-2xl border border-border bg-card p-1">
+          <Shortcut href="/support" label="帮助与内容安全" icon={CircleHelp} />
+          <Shortcut href="/legal/privacy" label="了解匿名与隐私" icon={ShieldCheck} />
+        </nav>
       </section>
     )
   }
@@ -204,7 +232,7 @@ export default function MePage() {
     // cards, 2 wide sections (tasks + badges, side by side),
     // 3 review rows. CLS = 0 when the data lands.
     return (
-      <section className="mx-auto flex w-full max-w-5xl flex-col gap-6 px-4 py-8 sm:px-6">
+      <section className="mx-auto flex w-full max-w-4xl flex-col gap-5 px-4 py-5 sm:px-8 sm:py-9">
         <div className="flex items-center gap-3">
           <div className="size-12 animate-pulse rounded-full bg-muted" />
           <div className="flex-1 space-y-2">
@@ -396,13 +424,13 @@ function MeContent({
   const visibleTasks = isNewUser ? dailyTasks.slice(0, 2) : dailyTasks
 
   return (
-    <section className="mx-auto flex w-full max-w-5xl flex-col gap-6 px-4 py-8 sm:px-6">
+    <section className="mx-auto flex w-full max-w-4xl flex-col gap-5 px-4 py-5 sm:px-8 sm:py-9">
       {/* Header */}
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
           <h1 className="text-2xl font-semibold text-foreground">个人主页</h1>
           <p className="mt-1 flex flex-wrap gap-x-2.5 gap-y-1 text-sm text-muted-foreground">
-            <span>{cardData.displayName ?? displayName}</span>
+            <span className="max-w-full break-all">{cardData.displayName ?? displayName}</span>
             <span>{trustLevel > 0 ? "身份已核验" : "身份待核验"}</span>
           </p>
         </div>
@@ -415,17 +443,18 @@ function MeContent({
         </div>
       </div>
 
-      {pulseEnabled ? <MyWorkRecords /> : null}
-      <nav aria-label="我的社区" className="flex flex-wrap gap-2 text-sm">
-        <WebButton asChild variant="secondary"><Link href="/cbti">我的工作人格</Link></WebButton>
-        <WebButton asChild variant="secondary"><Link href="/me/notifications">消息与审核结果</Link></WebButton>
-        <WebButton asChild variant="secondary"><Link href="/community?feed=mine">我的帖子</Link></WebButton>
-        <WebButton asChild variant="secondary"><Link href="/community?feed=following">关注的公司动态</Link></WebButton>
-        {dialogueEnabled({ NEXT_PUBLIC_DIALOGUE_ENABLED: process.env.NEXT_PUBLIC_DIALOGUE_ENABLED }) ? <WebButton asChild variant="secondary"><Link href="/me/dialogues">我的对话报名</Link></WebButton> : null}
-        {pointsEnabled() ? <WebButton asChild variant="secondary"><Link href="/me/points">积分与任务</Link></WebButton> : null}
+      <MyRatings />
+      <nav aria-label="我的社区" className="grid rounded-2xl border border-border bg-card p-1 sm:grid-cols-2">
+        <Shortcut href="/me/notifications" label="消息与审核结果" icon={Bell} />
+        <Shortcut href="/community?feed=mine" label="我的帖子" icon={MessageCircle} />
+        <Shortcut href="/community?feed=following" label="关注的公司动态" icon={Building2} />
+        <Shortcut href="/cbti" label="我的工作人格" icon={Orbit} />
+        {dialogueEnabled({ NEXT_PUBLIC_DIALOGUE_ENABLED: process.env.NEXT_PUBLIC_DIALOGUE_ENABLED }) ? <Shortcut href="/me/dialogues" label="我的对话报名" icon={Ticket} /> : null}
+        {pointsEnabled() ? <Shortcut href="/me/points" label="积分与任务" icon={Award} /> : null}
       </nav>
+      {pulseEnabled ? <MyWorkRecords /> : null}
 
-      <div className="flex justify-center border-y border-border py-6 sm:justify-start">
+      <div className="flex justify-center border-y border-border py-6">
         <IdentityCard data={cardData} />
       </div>
 
@@ -436,27 +465,11 @@ function MeContent({
       />
 
       <nav aria-label="个人功能" className="flex flex-wrap gap-2 border-b border-border pb-5">
-        <WebButton asChild variant="secondary"><Link href="#my-reviews">我的评价</Link></WebButton>
+        <WebButton asChild variant="secondary"><Link href="#my-reviews">查看长评价</Link></WebButton>
         <WebButton asChild variant="secondary"><Link href="/me/skills">我的技能</Link></WebButton>
         <WebButton asChild variant="secondary"><Link href="/me/highlights">我的高光</Link></WebButton>
         <WebButton asChild variant="secondary"><Link href="/company-verification">身份认证</Link></WebButton>
       </nav>
-
-      {isNewUser ? (
-        <section className="flex flex-col gap-4 border-y border-border py-6 sm:flex-row sm:items-center sm:justify-between">
-          <div className="max-w-prose-sm">
-            <h2 className="text-xl font-semibold text-foreground">我的评价</h2>
-          </div>
-          <div className="flex shrink-0 flex-wrap gap-2">
-            <WebButton asChild>
-              <Link href="/submit/review">写第一条评价</Link>
-            </WebButton>
-            <WebButton asChild variant="secondary">
-              <Link href="/search">先看看公司</Link>
-            </WebButton>
-          </div>
-        </section>
-      ) : null}
 
       {/* Verification status */}
       <section className="border-t border-border pt-6">
@@ -615,14 +628,14 @@ function MeContent({
       {/* My reviews */}
       <section className="border-t border-border pt-6">
         <div className="mb-4 flex items-center justify-between">
-          <h2 id="my-reviews" className="text-base font-semibold text-foreground">我的评价</h2>
-          <Link href="/submit/review" className="inline-flex min-h-11 items-center text-sm font-medium text-primary hover:underline">
+          <h2 id="my-reviews" className="scroll-mt-24 text-base font-semibold text-foreground">我的评价</h2>
+          {myReviews.length > 0 && <Link href="/submit/review" className="inline-flex min-h-11 items-center text-sm font-medium text-primary hover:underline">
             写新评价 →
-          </Link>
+          </Link>}
         </div>
         {myReviews.length === 0 ? (
           <WebEmptyState
-            title="还没有评价"
+            title="还没有写过长评价"
             action={
               <WebButton asChild variant="primary" size="sm">
                 <Link href="/submit/review">写第一条评价</Link>
@@ -640,7 +653,7 @@ function MeContent({
                 <div className="flex items-center justify-between gap-3">
                   <p className="truncate text-sm font-semibold text-foreground">{review.companyName}</p>
                   <div className="flex shrink-0 items-center gap-2 text-xs text-muted-foreground">
-                    <Star className="size-3.5 fill-[#19C37D] text-primary" />
+                    <Star className="size-3.5 fill-current text-primary" />
                     {review.score} 分
                   </div>
                 </div>
@@ -864,7 +877,7 @@ function ProfileEditor({
           <label className="text-sm font-medium text-foreground sm:col-span-2">
             昵称
             <input value={displayName} onChange={(event) => setDisplayName(event.target.value)} minLength={2} maxLength={40} required
-              className="mt-1.5 h-11 w-full border border-input bg-card px-3 font-normal outline-none focus-visible:border-ring" />
+              className="mt-1.5 h-11 w-full rounded-xl border border-input bg-card px-3 text-base font-normal outline-none focus-visible:border-ring" />
           </label>
           <label className="text-sm font-medium text-foreground">
             职级带
@@ -873,7 +886,7 @@ function ProfileEditor({
               onChange={(event) => setJobBand(event.target.value)}
               maxLength={40}
               placeholder="例如 P7 / VP"
-              className="mt-1.5 h-11 w-full border border-input bg-card px-3 font-normal outline-none focus-visible:border-ring"
+              className="mt-1.5 h-11 w-full rounded-xl border border-input bg-card px-3 text-base font-normal outline-none focus-visible:border-ring"
             />
           </label>
           <label className="text-sm font-medium text-foreground">
@@ -884,7 +897,7 @@ function ProfileEditor({
               max={60}
               value={years}
               onChange={(event) => setYears(event.target.value)}
-              className="mt-1.5 h-11 w-full border border-input bg-card px-3 font-normal outline-none focus-visible:border-ring"
+              className="mt-1.5 h-11 w-full rounded-xl border border-input bg-card px-3 text-base font-normal outline-none focus-visible:border-ring"
             />
           </label>
           <label className="text-sm font-medium text-foreground sm:col-span-2">
@@ -894,7 +907,7 @@ function ProfileEditor({
               onChange={(event) => setHighlight(event.target.value)}
               maxLength={120}
               placeholder="一件能代表你判断力或执行力的事"
-              className="mt-1.5 h-11 w-full border border-input bg-card px-3 font-normal outline-none focus-visible:border-ring"
+              className="mt-1.5 h-11 w-full rounded-xl border border-input bg-card px-3 text-base font-normal outline-none focus-visible:border-ring"
             />
           </label>
           <label className="text-sm font-medium text-foreground sm:col-span-2">
@@ -904,7 +917,7 @@ function ProfileEditor({
               onChange={(event) => setDeclinedOffer(event.target.value)}
               maxLength={120}
               placeholder="例如：拒绝某大厂高薪，选择创业"
-              className="mt-1.5 h-11 w-full border border-input bg-card px-3 font-normal outline-none focus-visible:border-ring"
+              className="mt-1.5 h-11 w-full rounded-xl border border-input bg-card px-3 text-base font-normal outline-none focus-visible:border-ring"
             />
           </label>
           <div className="flex items-center gap-3 sm:col-span-2">

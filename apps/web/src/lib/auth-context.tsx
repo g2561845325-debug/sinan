@@ -92,13 +92,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }, [])
 
-  // Check auth on mount. This is the canonical "fetch once on mount" pattern
-  // — React 19's set-state-in-effect rule flags it, but the alternative
-  // (useSyncExternalStore) requires a global store and the cascading render
-  // only happens once on first mount.
+  // The first refresh reserves revision 1 synchronously. React Strict Mode can
+  // replay mount effects, but it must not issue a second lookup or race login.
   useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    refresh()
+    if (sessionRevision.current === 0) void refresh()
   }, [refresh])
 
   const login = useCallback(async (params: LoginParams) => {

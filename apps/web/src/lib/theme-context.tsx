@@ -15,6 +15,7 @@ export type Theme = "light" | "dark" | "system"
 const STORAGE_KEY = "sinan:theme"
 
 type ThemeState = {
+  ready: boolean
   theme: Theme
   resolved: "light" | "dark"
   setTheme: (t: Theme) => void
@@ -44,7 +45,7 @@ function applyThemeClass(theme: Theme): "light" | "dark" {
 }
 
 export function ThemeProvider({ children }: { children: ReactNode }) {
-  const [theme, setThemeState] = useState<Theme>("dark")
+  const [theme, setThemeState] = useState<Theme | null>(null)
   const [resolved, setResolved] = useState<"light" | "dark">("dark")
 
   useEffect(() => {
@@ -79,7 +80,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
   }, [resolved, setTheme])
 
   const value = useMemo<ThemeState>(
-    () => ({ theme, resolved, setTheme, toggle }),
+    () => ({ ready: theme !== null, theme: theme ?? "dark", resolved, setTheme, toggle }),
     [theme, resolved, setTheme, toggle],
   )
 
@@ -92,6 +93,7 @@ export function useTheme(): ThemeState {
     // Allow the toggle button to be rendered outside a provider during
     // tests / isolated stories — fall back to a no-op default.
     return {
+      ready: true,
       theme: "dark",
       resolved: "dark",
       setTheme: () => {},
@@ -112,4 +114,4 @@ export const THEME_INIT_SCRIPT = `(function(){try{
   var t=localStorage.getItem("${STORAGE_KEY}");
   var dark=t==="system"?matchMedia("(prefers-color-scheme: dark)").matches:t!=="light";
   document.documentElement.classList.toggle("dark",dark);
-}catch(e){}})();`
+}catch(e){document.documentElement.classList.add("dark")}})();`

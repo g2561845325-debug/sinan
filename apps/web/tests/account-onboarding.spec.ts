@@ -74,3 +74,60 @@ test("an unavailable mail provider is visible and does not accept registration",
   await expect(page.getByRole("button", { name: "获取验证码" })).toBeDisabled()
   await expect(page.getByRole("button", { name: "注册", exact: true })).toBeDisabled()
 })
+
+test("registration checks delivery before enabling a form and retries without losing an invitation", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 568 })
+  await page.route("**/api/auth/me", route => route.fulfill({ json: { user: null } }))
+  let availability: "failure" | "offline" | "online" = "failure"
+  await page.route("**/api/config/register", route => availability === "failure"
+    ? route.fulfill({ status: 503, json: {} })
+    : route.fulfill({ json: { inviteRequired: true, emailDeliveryAvailable: availability === "online" } }))
+  await page.goto("/register?invite=TESTABCD&next=%2Fcompany%2Fexample%2Fratings")
+  const main = page.getByRole("main")
+  await expect(main.getByRole("alert")).toContainText("暂时无法加载")
+  await expect(main.getByLabel("邮箱", { exact: true })).toHaveCount(0)
+  const retry = main.getByRole("button", { name: "重新检查" })
+  availability = "offline"
+  await retry.click()
+  await expect(main.getByText("邮箱验证暂不可用，请稍后再试。")).toBeInViewport()
+  await expect(main.getByRole("link", { name: "已有账号登录" })).toHaveAttribute("href", "/login?next=%2Fcompany%2Fexample%2Fratings")
+  await expect(main.getByLabel("邮箱", { exact: true })).toBeDisabled()
+  await expect(main.getByLabel("密码", { exact: true })).toHaveCount(0)
+  availability = "online"
+  await retry.click()
+  await expect(main.getByLabel("邀请码", { exact: true })).toHaveValue("TESTABCD")
+  await expect(main.getByRole("button", { name: "获取验证码" })).toBeEnabled()
+  await expect(main.getByRole("link", { name: "登录", exact: true })).toHaveAttribute("href", "/login?next=%2Fcompany%2Fexample%2Fratings")
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+})
+
+test("a guest can return to the original task from recovery and see field errors on an empty attempt", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 568 })
+  await page.route("**/api/auth/me", route => route.fulfill({ json: { user: null } }))
+  const main = page.getByRole("main")
+  for (const [destination, label] of [
+    ["/company/example/ratings", "登录后继续给公司打分"],
+    ["/company/example/community?compose=1&draft=test", "登录后继续编辑帖子"],
+    ["/community/example?draft=test", "登录后继续编辑回复"],
+  ]) {
+    const login = "/login?next=" + encodeURIComponent(destination)
+    await page.goto(login)
+    await expect(main.getByText(label)).toBeVisible()
+    await main.getByRole("link", { name: "忘记密码？" }).click()
+    const back = main.getByRole("link", { name: "返回登录" })
+    await expect(back).toHaveAttribute("href", login)
+    await back.click()
+    await expect(main.getByText(label)).toBeVisible()
+  }
+  await main.getByRole("button", { name: "登录", exact: true }).click()
+  await expect(main.getByText("请输入邮箱", { exact: true })).toBeVisible()
+  await expect(main.getByText("请输入密码", { exact: true })).toBeVisible()
+  const password = main.getByLabel("密码", { exact: true })
+  await expect(password).toHaveAttribute("type", "password")
+  await main.getByRole("button", { name: "显示密码" }).click()
+  await expect(password).toHaveAttribute("type", "text")
+  await main.getByRole("button", { name: "隐藏密码" }).click()
+  await expect(password).toHaveAttribute("type", "password")
+  await page.goto("/forgot-password?next=%2F%2Fexample.invalid")
+  await expect(main.getByRole("link", { name: "返回登录" })).toHaveAttribute("href", "/login?next=%2F")
+})
