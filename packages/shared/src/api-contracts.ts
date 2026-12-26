@@ -381,3 +381,24 @@ export function isResearchDetailApiResponse(value: unknown): value is ResearchRe
 export function isDeleteAccountApiResponse(value: unknown): value is DeleteAccountApiResponse {
   return isRecord(value) && value.success === true
 }
+
+// History is private. Do not include roles, employment details or author IDs.
+export type MyCompanyRating = {
+  companyId: string
+  companyName: string
+  stars: number
+  updatedAt: string
+}
+
+export type MyRatingsPage = {
+  ratings: MyCompanyRating[]
+  nextCursor: string | null
+}
+
+export function isMyRatingsPage(value: unknown): value is MyRatingsPage {
+  return isRecord(value) && isNullableString(value.nextCursor)
+    && Array.isArray(value.ratings) && value.ratings.every(item =>
+      isRecord(item) && isString(item.companyId) && isString(item.companyName)
+      && isNumber(item.stars) && Number.isInteger(item.stars) && item.stars >= 1 && item.stars <= 5
+      && isString(item.updatedAt) && Number.isFinite(Date.parse(item.updatedAt)))
+}

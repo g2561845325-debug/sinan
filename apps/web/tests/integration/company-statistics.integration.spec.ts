@@ -12,6 +12,7 @@ import { POST as submitCompany } from "../../src/app/api/companies/community-sub
 import { users } from "../../src/db/schema/users"
 import { signToken } from "../../src/lib/server/auth"
 
+import { GET as history } from "../../src/app/api/me/ratings/route"
 import { GET as read, PUT as save } from "../../src/app/api/companies/[id]/ratings/route"
 import { getCompanyLeaderboard } from "../../src/lib/server/company-leaders"
 import { companyRatings } from "../../src/db/schema/company-ratings"
@@ -188,6 +189,16 @@ test("employee stars are private per account, override reviews and need three pe
   expect((await submit(0)).status).toBe(200)
   expect(await summary(0)).toMatchObject({ summary: { count: 1, stars: 5 }, mine: payload })
   expect((await summary(1)).mine).toBeNull()
+  const ratings = (index: number, query = "") => history(new NextRequest("https://example.test/api/me/ratings" + query, { headers: auth(index) }))
+  expect((await ratings(-1)).status).toBe(401)
+  expect((await ratings(0, "?cursor=invalid")).status).toBe(400)
+  const mine = await ratings(0)
+  expect(mine.headers.get("cache-control")).toBe("private, no-store")
+  expect(await mine.json()).toEqual({
+    ratings: [{ companyId, companyName: company.shortName || company.name, stars: 5, updatedAt: expect.any(String) }],
+    nextCursor: null,
+  })
+  expect(await (await ratings(1, "?userId=" + authors[0].id)).json()).toEqual({ ratings: [], nextCursor: null })
   expect((await submit(1)).status).toBe(200)
   expect((await getCompanyLeaderboard()).year.leaders.find(row => row.id === companyId)).toBeUndefined()
   expect((await submit(2)).status).toBe(200)
@@ -201,6 +212,7 @@ test("employee stars are private per account, override reviews and need three pe
   expect(await getPublicCompanyDetail(companyId)).toMatchObject({ employeeStars: 5, ratingCount: 3, reviewCount: 1 })
   await db.update(companies).set({ reviewStatus: "rejected" }).where(eq(companies.id, companyId))
   expect((await submit(0)).status).toBe(404)
+  expect((await (await ratings(0)).json()).ratings).toEqual([])
   expect((await read(new NextRequest(url, { headers: auth(-1) }), context)).status).toBe(404)
   expect((await getCompanyLeaderboard()).month.leaders.find(row => row.id === companyId)).toBeUndefined()
 })
@@ -217,6 +229,20 @@ test("monthly and annual leaderboards can show twenty eligible companies", async
       companyId: firm.id, userId: author.id, role: "current_employee" as const, stars: index === 20 ? 1 : 5,
       dimensions: { pay_worth: 5, growth: 5, leader: 5, overtime_truth: 5, promise_delivery: 5 },
     }))))
+    const token = await signToken({ userId: authors[0].id, role: "user" })
+    const seen = new Set<string>()
+    let cursor = ""
+    for (const size of [10, 10, 1]) {
+      const page = await history(new NextRequest("https://example.test/api/me/ratings" + (cursor ? "?cursor=" + cursor : ""), {
+        headers: { Authorization: "Bearer " + token },
+      }))
+      const { ratings, nextCursor } = await page.json()
+      expect(ratings).toHaveLength(size)
+      for (const item of ratings) seen.add(item.companyId)
+      cursor = nextCursor
+    }
+    expect(cursor).toBeNull()
+    expect(seen).toEqual(new Set(firms.map(row => row.id)))
     const data = await getCompanyLeaderboard()
     for (const { leaders } of [data.year, data.month]) {
       expect(leaders).toHaveLength(20)
