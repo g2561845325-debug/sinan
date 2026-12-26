@@ -122,16 +122,41 @@ test("review failure is not an empty success, retries and pagination keep prior 
   await expect(page.getByTestId("community-company-review")).toHaveCount(2)
 })
 
-test("empty discussions show original artwork, never seeded activity", async ({ page }, info) => {
+async function emptyHome(page: Page) {
   await fixture(page)
-  await page.setViewportSize({ width: 390, height: 900 })
   await page.route("**/api/forum/posts?**", route => route.fulfill({ json: { posts: [], nextCursor: null } }))
-  await page.goto("/community")
-  await expect(page.getByRole("heading", { name: "还没有公开帖子" })).toBeVisible()
-  await expect.poll(() => page.locator('svg[data-brand-icon="quiet"]').evaluate(element => element instanceof SVGGraphicsElement ? element.getBBox().width : 0)).toBeGreaterThan(0)
-  await expect(page.getByTestId("forum-post")).toHaveCount(0)
-  await page.screenshot({ path: info.outputPath("empty-community.png"), fullPage: true })
-})
+}
+
+for (const width of [320, 375, 390, 1280]) for (const theme of ["light", "dark"]) {
+  test(`empty home offers company questions without fabricated activity ${width}px ${theme}`, async ({ page }, info) => {
+    await emptyHome(page)
+    await page.setViewportSize({ width, height: width === 320 ? 568 : width === 375 ? 812 : 844 })
+    await page.addInitScript(theme => localStorage.setItem("sinan:theme", theme), theme)
+    await page.goto("/")
+    const ideas = page.getByRole("region", { name: "话题灵感" })
+    const prompts = ideas.getByRole("button", { name: /^聊聊/ })
+    await expect(prompts).toHaveCount(4)
+    await expect(prompts.nth(1)).toBeInViewport()
+    await expect(page.getByTestId("forum-post")).toHaveCount(0)
+    await expect(page.getByText(/条回复/)).toHaveCount(0)
+    await expect(ideas.getByRole("link", { name: "评价字节跳动" })).toHaveAttribute("href", `/company/${companyId}/ratings`)
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+    for (const item of await ideas.locator("a, button").all()) {
+      // Measure layout pixels, not subpixel transforms during the entry transition.
+      const size = await item.evaluate(el => el instanceof HTMLElement ? Math.min(el.offsetWidth, el.offsetHeight) : 0)
+      expect(size).toBeGreaterThanOrEqual(44)
+    }
+    await page.screenshot({ path: info.outputPath(`starters-${width}-${theme}.png`), animations: "disabled" })
+    if (width === 375 || width === 390) {
+      const cta = await ideas.getByRole("button", { name: "发起讨论" }).boundingBox()
+      const nav = await page.getByRole("navigation", { name: "快捷导航" }).boundingBox()
+      expect(cta!.y + cta!.height).toBeLessThanOrEqual(nav!.y)
+    }
+    const initial = await prompts.allTextContents()
+    await ideas.getByRole("button", { name: "换一批" }).click()
+    await expect(prompts.first()).not.toHaveText(initial[0])
+  })
+}
 
 for (const width of [390, 1280]) for (const theme of ["light", "dark"]) {
   test(`companies are part of the community journey ${width}px ${theme}`, async ({ page }, info) => {
@@ -210,7 +235,7 @@ test("malformed discussion responses have retry feedback, not a blank homepage",
   await page.route("**/api/forum/posts?**", route => route.fulfill({ json: invalid ? { unexpected: [] } : { posts, nextCursor: null } }))
   await page.goto("/")
   await expect(page.getByRole("main").getByRole("alert")).toContainText("论坛暂时无法加载")
-  await expect(page.getByRole("heading", { name: "还没有公开帖子" })).toHaveCount(0)
+  await expect(page.getByRole("region", { name: "话题灵感" })).toHaveCount(0)
   invalid = false
   await page.getByRole("button", { name: "重试论坛" }).click()
   await expect(page.getByTestId("forum-post")).toHaveCount(3)
@@ -241,6 +266,112 @@ test("water feedback is transient, keyboard friendly and respects reduced motion
   await expect(reviews).toHaveAttribute("aria-current", "page")
   await expect(waves).toHaveCount(0)
   await expect(page.getByRole("banner").getByRole("link", { name: "登录", exact: true })).toHaveAttribute("href", "/login?next=%2Fcommunity%3Fview%3Dreviews")
+})
+
+test("mobile starters carry the right company across sign-in without publishing a guest post", async ({ page }, info) => {
+  await emptyHome(page)
+  await page.setViewportSize({ width: 390, height: 730 })
+  let sent = 0
+  await page.route("**/api/forum/posts", r => { sent++; return r.abort() })
+  await page.goto("/")
+  const ideas = page.getByRole("region", { name: "话题灵感" })
+  await expect(ideas.getByRole("heading", { name: "在场发起" })).toBeVisible()
+  await expect(ideas.getByRole("link", { name: "腾讯公司 MBTI" })).toHaveAttribute("href", `/company/${companies[1].id}#cbti`)
+  const question = "连休五天，真能不看微信吗？"
+  await ideas.getByRole("button", { name: `聊聊腾讯：${question}` }).click()
+  const body = page.getByRole("textbox", { name: "正文", exact: true })
+  await expect(body).toBeFocused()
+  await expect(body).toBeInViewport()
+  await expect(page.getByRole("button", { name: /腾讯.*工作体验.*更改/ })).toBeVisible()
+  await expect(page.getByLabel("发帖公司")).toBeHidden()
+  await expect(page.getByLabel("标题", { exact: true })).toHaveValue(question)
+  await page.screenshot({ path: info.outputPath("starter-compose.png"), animations: "disabled" })
+  const content = "我准备回老家办事，需要提前多久申请？"
+  await body.fill(content)
+  await page.getByText("收起编辑器", { exact: true }).click()
+  await ideas.getByRole("button", { name: /^聊聊美团/ }).click()
+  await expect(page.locator("#forum-composer").getByRole("alert")).toContainText("未发出的内容")
+  await page.getByRole("button", { name: "继续原草稿" }).click()
+  await expect(body).toHaveValue(content)
+  await page.getByRole("button", { name: "登录并保留草稿" }).click()
+  await page.waitForURL(/\/login\?next=/)
+  const next = new URL(page.url()).searchParams.get("next")!
+  expect(decodeURIComponent(next)).not.toContain(content)
+  await page.route("**/api/auth/me", r => r.fulfill({ json: { user: { id: "signed-in", role: "user" } } }))
+  await page.goto(next)
+  await expect(page.getByLabel("发帖公司")).toHaveValue(companies[1].id)
+  await expect(page.getByLabel("标题", { exact: true })).toHaveValue(question)
+  await expect(body).toHaveValue(content)
+  expect(sent).toBe(0)
+})
+
+test("swapping planets changes suggestions and edited drafts need explicit replacement", async ({ page }) => {
+  await emptyHome(page)
+  await page.route("**/api/auth/me", r => r.fulfill({ json: { user: { id: "signed-in", role: "user" } } }))
+  await page.setViewportSize({ width: 320, height: 620 })
+  await page.goto("/community")
+  const next = page.getByRole("button", { name: "下一颗星球" })
+  const ideas = page.getByRole("region", { name: "话题灵感" })
+  await expect(ideas).toBeVisible()
+  await next.click()
+  await expect(ideas.getByRole("heading")).toHaveText("聊聊字节跳动")
+  await ideas.getByRole("button", { name: /^聊聊字节跳动/ }).first().click()
+  const body = page.getByRole("textbox", { name: "正文", exact: true })
+  await body.fill("这是尚未发出的草稿")
+  await page.getByText("收起编辑器", { exact: true }).click()
+  await next.click()
+  const title = "从第一轮到拿到结果，等了多久？"
+  await ideas.getByRole("button", { name: `聊聊腾讯：${title}` }).click()
+  await page.getByRole("button", { name: "丢弃并切换" }).click()
+  await expect(body).toHaveValue("")
+  await page.getByRole("button", { name: /腾讯.*面试交流.*更改/ }).click()
+  await expect(page.getByLabel("发帖公司")).toHaveValue(companies[1].id)
+  await expect(page.locator("#forum-composer").getByRole("combobox", { name: "话题" })).toHaveValue("interview")
+  const content = "面试刚满一周，还没有消息，多久可以问进度？"
+  await body.fill(content)
+  await page.route("**/api/forum/posts", r => r.fulfill({ status: 503, json: { error: "模拟网络中断" } }))
+  const submitted = page.waitForRequest(r => r.method() === "POST" && r.url().endsWith("/api/forum/posts"))
+  await page.getByRole("button", { name: "提交帖子" }).click()
+  expect((await submitted).postDataJSON()).toMatchObject({ title, content, companyId: companies[1].id, category: "interview" })
+  await expect(page.getByText("模拟网络中断")).toBeVisible()
+  await expect(body).toHaveValue(content)
+})
+
+test("mobile company satellites are tappable and a late catalog preserves the return trip", async ({ page }) => {
+  await fixture(page)
+  await page.setViewportSize({ width: 390, height: 844 })
+  let release!: () => void
+  const delayed = new Promise<void>(resolve => { release = resolve })
+  const fallback = { ...companies[1], name: "无图示例", shortName: "无图示例", id: "10000000-0000-4000-8000-000000009999" }
+  await page.route("**/api/forum/posts?**", route => route.fulfill({ json: { posts: [], nextCursor: null } }))
+  await page.route("**/api/companies/search**", async route => {
+    await delayed
+    await fulfillCompanySearch(route, { json: { companies: [companies[0], fallback] } })
+  })
+  const planet = page.getByRole("region", { name: "星球探索" })
+  const dial = planet.locator(".os-name")
+  await page.goto("/community")
+  await expect(page.getByText("正在加载公司话题…")).toBeVisible()
+  const start = await dial.getAttribute("href")
+  try {
+    await planet.getByRole("button", { name: "下一颗星球" }).click()
+    await expect(dial).not.toHaveAttribute("href", start!)
+  } finally {
+    release()
+  }
+  const links = planet.getByRole("link", { name: /公司论坛$/ })
+  await expect(links).toHaveCount(2)
+  await planet.getByRole("button", { name: "上一颗星球" }).click()
+  await expect(dial).toHaveAttribute("href", start!)
+  for (const link of await links.all()) {
+    await expect(link.getByTestId("company-logo")).toBeVisible()
+    const box = await link.boundingBox()
+    expect(box?.width).toBeGreaterThanOrEqual(44)
+    expect(box?.height).toBeGreaterThanOrEqual(44)
+  }
+  await expect(planet.getByText("无", { exact: true })).toBeVisible()
+  await planet.getByRole("link", { name: "进入字节跳动公司论坛" }).click()
+  await expect(page).toHaveURL(url => url.searchParams.get("companyId") === companyId)
 })
 
 test("planet browsing and inline conversation preserve the mixed feed", async ({ page }) => {
@@ -292,6 +423,47 @@ test("each open conversation focuses its own reply and keeps drafts on collapse"
   await second.getByRole("button", { name: "回复", exact: true }).click()
   await expect(second.getByLabel("写回复")).toBeFocused()
   await first.getByRole("button", { name: "收起回复" }).click()
+  await expect(first.getByLabel("写回复")).toBeHidden()
   await first.getByRole("button", { name: "0 条回复" }).click()
   await expect(first.getByLabel("写回复")).toHaveValue("第一篇的草稿")
+})
+
+test("planet drag follows a finger, releases on cancel and keeps the canvas through a swipe", async ({ page }) => {
+  await emptyHome(page)
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto("/")
+  const stage = page.locator(".os-stage")
+  const canvas = stage.locator("canvas")
+  await expect(canvas).toHaveAttribute("data-surface", "0")
+  const initial = await canvas.elementHandle()
+  const drag = async () => {
+    await stage.dispatchEvent("touchstart", { touches: [{ identifier: 0, clientX: 160, clientY: 133 }] })
+    await stage.dispatchEvent("touchmove", { touches: [{ identifier: 0, clientX: 70, clientY: 136 }] })
+  }
+  await drag()
+  expect(await canvas.evaluate(el => new DOMMatrix(getComputedStyle(el).transform).m41)).toBeLessThan(-10)
+  await stage.dispatchEvent("touchcancel")
+  await expect(stage).not.toHaveAttribute("data-dragging")
+  await expect(canvas).toHaveAttribute("data-surface", "0")
+  await page.emulateMedia({ reducedMotion: "reduce" })
+  await drag()
+  expect(await canvas.evaluate(el => getComputedStyle(el).transform)).toBe("none")
+  await stage.dispatchEvent("touchend", { changedTouches: [{ identifier: 0, clientX: 70, clientY: 136 }] })
+  await expect(canvas).toHaveAttribute("data-surface", "1")
+  expect(await initial!.evaluate(el => el.isConnected)).toBe(true)
+})
+
+test("mobile MBTI entry scrolls to the actual panel, not just the company URL", async ({ page }) => {
+  await emptyHome(page)
+  await page.setViewportSize({ width: 375, height: 812 })
+  await page.route("**/api/companies/search**", r => r.fulfill({
+    json: { companies: [{ ...companies[0], id: "northstar-tech" }] },
+  }))
+  await page.goto("/")
+  await page.getByRole("link", { name: "字节跳动公司 MBTI" }).click()
+  await expect(page).toHaveURL("/company/northstar-tech#cbti")
+  const panel = page.getByTestId("company-cbti-panel")
+  await expect(panel.getByRole("heading", { name: "公司 MBTI" })).toBeInViewport()
+  await expect(panel.getByRole("link", { name: "补充工作方式问卷" })).toBeInViewport()
+  await expect(panel.locator("dt")).toHaveCount(4)
 })

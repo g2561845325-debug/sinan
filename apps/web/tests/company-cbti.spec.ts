@@ -1,6 +1,9 @@
+import { axes, badges, badgeRows, codes, isCode, planets } from "../src/lib/cbti-atlas"
+import { compareTypes, measure, questions } from "../src/lib/cbti-test"
+import { planetSvg } from "../src/app/cbti/planet"
 import { expect, test } from "@playwright/test"
 
-import { inferPublicCBTI } from "../src/lib/server/company-cbti"
+import { analyzePublicCBTI, inferPublicCBTI } from "../src/lib/server/company-cbti"
 import { summarizeCompanyDimensions } from "../src/lib/server/company-dimensions"
 import { buildQuestionnaireSession } from "../src/lib/questionnaire/question-bank"
 
@@ -78,4 +81,51 @@ test("default questionnaire includes all four CBTI axes and eight office questio
   const session = buildQuestionnaireSession()
   expect(session.questions).toHaveLength(12)
   for (const field of ["companyPace", "managementStyle", "growthExperience", "collaborationStyle"]) expect(session.questions.some(question => question.field === field)).toBe(true)
+})
+
+test("public CBTI progress discloses thresholds, not sparse responses or vote splits", () => {
+  const sample = rows(5)
+  const partial = { ...sample[4], questionnaire: { companyPace: "fast" } }
+  const progress = analyzePublicCBTI([...sample.slice(0, 4), partial, partial])
+  expect(progress).toEqual({ cbtiProgress: {
+    minimum: 5, ready: { pace: true, growth: false, management: false, collaboration: false }, tied: false,
+  } })
+  expect(analyzePublicCBTI(sample).cbti?.code).toBe("RPGC")
+  const tied = rows(6)
+  for (const row of tied.slice(0, 3)) row.questionnaire.companyPace = "slow"
+  expect(analyzePublicCBTI(tied).cbtiProgress.tied).toBe(true)
+  expect(analyzePublicCBTI(tied).cbti).toBeUndefined()
+})
+
+test("every preference type has a distinct planet and can be reached by all 12 answers", () => {
+  expect(codes).toHaveLength(16)
+  expect(new Set(codes.map(planetSvg)).size).toBe(16)
+  expect(new Set(codes.map(c => planets[c][0])).size).toBe(16)
+  for (const c of codes) {
+    expect(badgeRows(c)).toHaveLength(5)
+    expect(codes).toContain(badges[c][4])
+    expect(badges[c][4]).not.toBe(c)
+    const answers = questions.map(([axis,left]) => c[axis] === axes[axis][left ? 1 : 2] ? 0 : 1)
+    expect(measure(answers).code).toBe(c)
+    expect(compareTypes(c,c).count).toBe(4)
+    expect(compareTypes(c,c).ask).toEqual([])
+    for (const other of codes) {
+      const pair = compareTypes(c,other)
+      expect(pair.count).toBe(compareTypes(other,c).count)
+      expect(pair.count + pair.ask.length).toBe(4)
+    }
+  }
+})
+
+test("four independent majorities; invalid input cannot produce a result", () => {
+  const outcomes = new Map<string, number>()
+  for (let mask = 0; mask < 4096; mask++) {
+    const { code } = measure(questions.map((_,i) => (mask >> i) & 1))
+    outcomes.set(code,(outcomes.get(code) || 0) + 1)
+  }
+  expect(codes.every(code => outcomes.get(code) === 256)).toBe(true)
+  expect(() => measure([])).toThrow()
+  expect(() => measure(Array(12).fill(2))).toThrow()
+  expect(isCode("__proto__")).toBe(false)
+  expect(compareTypes("RPGC","SFBI").count).toBe(0)
 })
