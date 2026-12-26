@@ -3,7 +3,7 @@ import { ActivityIndicator, Linking, Platform, Pressable, ScrollView, Switch, Te
 import { useFocusEffect, router } from "expo-router"
 import Constants from "expo-constants"
 import {
-  ChevronDown, ChevronRight, CircleHelp, FileText, MessageCircle, Moon, PenLine, ShieldCheck,
+  Bell, ChevronDown, ChevronRight, CircleHelp, FileText, MessageCircle, Moon, PenLine, ShieldCheck,
   Star, UserRound, UserRoundCog, UsersRound, type LucideIcon,
 } from "lucide-react-native"
 
@@ -12,20 +12,34 @@ import { Action, useDirectoryStyles } from "../components/DirectoryUI"
 import { MyRatings } from "../components/MyRatings"
 import { SolidInput } from "../components/SolidInput"
 import { SolidTopbar } from "../components/SinanPrimitives"
-import { deleteAccount, getSession, getWebUrl, logout, type SessionUser } from "../lib/api"
+import { deleteAccount, forumUnreadCount, getSession, getWebUrl, logout, type SessionUser } from "../lib/api"
 
-function Row({ title, icon: Icon, onPress, expanded }: {
-  title: string; icon: LucideIcon; onPress: () => void; expanded?: boolean
+function Row({ title, icon: Icon, onPress, expanded, unread }: {
+  title: string; icon: LucideIcon; onPress: () => void; expanded?: boolean; unread?: number
 }) {
   const S = useDirectoryStyles()
   const colors = useColors()
   const Arrow = expanded ? ChevronDown : ChevronRight
   return <Pressable onPress={onPress} accessibilityRole={expanded === undefined ? "link" : "button"}
-    accessibilityState={{ expanded }} style={({ pressed }) => [S.row, { minHeight: 50, gap: 12, opacity: pressed ? 0.55 : 1 }]}>
+    aria-expanded={expanded} accessibilityState={{ expanded }} style={({ pressed }) => [S.row, { minHeight: 50, gap: 12, opacity: pressed ? 0.55 : 1 }]}>
     <Icon size={19} color={colors.inkSoft} />
     <Text style={[S.text, { flex: 1, color: colors.ink }]}>{title}</Text>
+    {!!unread && <View style={{ minWidth: 23, paddingHorizontal: 6, minHeight: 23, borderRadius: 14, alignItems: "center", justifyContent: "center", backgroundColor: colors.primary }}>
+      <Text style={{ fontSize: 12, fontWeight: "700", color: colors.onPrimary }} accessibilityLabel={unread + " 条未读"}>{unread > 99 ? "99+" : unread}</Text>
+    </View>}
     <Arrow size={17} color={colors.muted} />
   </Pressable>
+}
+
+function MessageRow() {
+  const [unread, setUnread] = useState<number>()
+  useFocusEffect(useCallback(() => {
+    let live = true
+    void forumUnreadCount().then(count => { if (live) setUnread(count) })
+      .catch(() => { if (live) setUnread(undefined) })
+    return () => { live = false }
+  }, []))
+  return <Row icon={Bell} title="消息与审核结果" unread={unread} onPress={() => router.push("/notifications")} />
 }
 
 export default function MeScreen() {
@@ -91,7 +105,7 @@ export default function MeScreen() {
             </View>
             <View style={{ flex: 1, gap: 4 }}>
               <Text style={S.title}>{user ? user.displayName || "匿名指路人" : "登录在场"}</Text>
-              <Text style={S.meta}>{user ? "身份等级 L" + (user.trustLevel ?? 0) : "关注公司，参与讨论，管理你的打分。"}</Text>
+              <Text style={S.meta}>{user ? (user.trustLevel ?? 0) > 0 ? "身份已核验" : "身份待核验" : "关注公司，参与讨论，管理你的打分。"}</Text>
             </View>
           </View>
           {!user && <View style={S.row}>
@@ -103,6 +117,7 @@ export default function MeScreen() {
         <Row icon={Star} title="给我的公司打分" onPress={() => router.push({ pathname: "/search", params: { intent: "rate" } })} />
         {user && !loading && <>
           <MyRatings key={user.id} />
+          <MessageRow key={"messages-" + user.id} />
           <Row icon={MessageCircle} title="我的帖子" onPress={() => router.push({ pathname: "/community", params: { feed: "mine" } })} />
           <Row icon={UsersRound} title="关注的公司动态" onPress={() => router.push({ pathname: "/community", params: { feed: "following" } })} />
           <Row icon={PenLine} title="写匿名评价" onPress={() => router.push("/submit")} />

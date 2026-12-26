@@ -7,7 +7,7 @@ import { useColors } from "./Appearance"
 import { CompanyOrbit } from "./CompanyOrbit"
 import { ForumComposer, type ForumDrafts } from "./ForumComposer"
 import { ForumDiscussion, type Discussion } from "./ForumDiscussion"
-import { followedCompanies, followCompany, forumFeed, forumThread, getSession, type ForumPost, type ForumView } from "../lib/api"
+import { ApiError, followedCompanies, followCompany, forumFeed, forumThread, getSession, type ForumPost, type ForumView } from "../lib/api"
 
 const labels = { latest: "最新", useful: "最多赞同", following: "关注", mine: "我的帖子" }
 const views: ForumView[] = ["latest", "useful", "following"]
@@ -50,16 +50,16 @@ function FollowButton({ id, login }: { id: string; login?: () => void }) {
     disabled={busy || (!guest && !failed && value === undefined)} onPress={toggle} />
 }
 
-type Props = { companyId?: string; name?: string; initialView?: "mine" | "following"; compose?: boolean; replyTo?: string }
+type Props = { companyId?: string; name?: string; initialView?: "mine" | "following"; compose?: boolean; replyTo?: string; replyId?: string }
 
-export function CommunityFeed({ companyId, name, initialView, compose, replyTo }: Props) {
+export function CommunityFeed({ companyId, name, initialView, compose, replyTo, replyId }: Props) {
   const S = useDirectoryStyles()
   const colors = useColors()
   const [view, setView] = useState<ForumView>(initialView ?? "latest")
   const [posts, setPosts] = useState<ForumPost[]>([])
   const [cursor, setCursor] = useState<string | null>(null)
   const [busy, setBusy] = useState(true)
-  const [failed, setFailed] = useState(false)
+  const [failed, setFailed] = useState<"missing" | "failed">()
   const [moreFailed, setMoreFailed] = useState(false)
   const [user, setUser] = useState<string>()
   const [writing, setWriting] = useState(!!compose)
@@ -82,7 +82,7 @@ export function CommunityFeed({ companyId, name, initialView, compose, replyTo }
     setChecking(true)
     setBusy(true)
     setMoreFailed(false)
-    setFailed(false)
+    setFailed(undefined)
     // Load public data in parallel with the session, gate private feeds on identity.
     const session = getSession().then(viewer => {
       if (current !== request.current) return null
@@ -101,7 +101,7 @@ export function CommunityFeed({ companyId, name, initialView, compose, replyTo }
       // A reply after login can belong to a later page or an older sort.
       // Resolve the intended post directly rather than searching the first page.
       if (replyTo) {
-        const detail = await forumThread(replyTo)
+        const detail = await forumThread(replyTo, undefined, replyId)
         if (detail.post?.id !== replyTo || !Array.isArray(detail.replies) || !Array.isArray(detail.myReplies)) {
           throw new Error("帖子加载失败")
         }
@@ -117,14 +117,21 @@ export function CommunityFeed({ companyId, name, initialView, compose, replyTo }
       setPosts(result?.posts ?? [])
       setDiscussion(result?.detail)
       setCursor(result?.nextCursor ?? null)
-    }).catch(() => {
+    }).catch(cause => {
       if (current !== request.current) return
-      setFailed(true)
+      setFailed(cause instanceof ApiError && cause.status === 404 ? "missing" : "failed")
       setPosts([])
       setCursor(null)
     }).finally(() => { if (current === request.current) setBusy(false) })
-    return () => { request.current++ }
-  }, [companyId, compose, refresh, personal, replyTo, view]))
+    return () => {
+      request.current++
+      if (replyTo) {
+        setChecking(true)
+        setPosts([])
+        setDiscussion(undefined)
+      }
+    }
+  }, [companyId, compose, refresh, personal, replyTo, replyId, view]))
 
   async function more() {
     if (!cursor || busy || paging.current) return
@@ -149,7 +156,10 @@ export function CommunityFeed({ companyId, name, initialView, compose, replyTo }
 
   function login(write = false, postId?: string) {
     const params = new URLSearchParams()
-    if (postId || replyTo) params.set("replyTo", postId || replyTo || "")
+    if (postId || replyTo) {
+      params.set("replyTo", postId || replyTo || "")
+      if (replyId) params.set("replyId", replyId)
+    }
     else if (companyId) { params.set("companyId", companyId); params.set("name", name || "") }
     if (write) params.set("compose", "1")
     if (personal && !postId) params.set("feed", view)
@@ -191,7 +201,7 @@ export function CommunityFeed({ companyId, name, initialView, compose, replyTo }
       {!filtered && <View accessibilityRole="tablist" style={[S.row, { justifyContent: "flex-start", gap: 20 }]}>
         {views.filter(key => !companyId || key !== "following").map(key => {
           const active = view === key
-          return <Pressable key={key} accessibilityRole="tab" accessibilityState={{ selected: active }}
+          return <Pressable key={key} accessibilityRole="tab" aria-selected={active} accessibilityState={{ selected: active }}
             style={{ minHeight: 44, minWidth: 44, justifyContent: "center", alignItems: "center", borderBottomWidth: 2, borderBottomColor: active ? colors.ink : "transparent" }}
             onPress={() => {
               if (active) return
@@ -207,12 +217,15 @@ export function CommunityFeed({ companyId, name, initialView, compose, replyTo }
       </View>}
       <View>
         {!checking && posts.map(item => <ForumDiscussion key={item.id + (user || "")} item={item} inCompany={!!companyId}
-          drafts={drafts} initial={discussion} login={signIn} update={result => {
+          drafts={drafts} initial={discussion} replyId={replyId} login={signIn} update={result => {
             if (owner.current !== user) return
             setPosts(list => list.map(post => post.id === item.id ? { ...post, ...result } : post))
           }} />)}
       </View>
-      {busy ? <ActivityIndicator color={colors.muted} /> : failed ? <Action label="重新加载社区" onPress={() => setRefresh(n => n+1)} /> :
+      {busy ? <ActivityIndicator color={colors.muted} /> : failed ? <View style={{ gap: 12 }}>
+        {replyTo && <Text accessibilityRole="alert" style={S.text}>{failed === "missing" ? "帖子已删除或暂不可见。" : "帖子暂时加载失败，请重试。"}</Text>}
+        <Action label={replyTo ? "重试加载帖子" : "重新加载社区"} onPress={() => setRefresh(n => n+1)} />
+      </View> :
         personal && !user ? <View style={S.panel}>
           <Text style={S.name}>{view === "following" ? "关注你感兴趣的公司" : "查看自己发布的帖子"}</Text>
           <Text style={S.text}>{view === "following" ? "登录后，在公司社区点「关注」，有新讨论时就能在这里看到。" : "登录后可以查看自己的发帖和审核状态。"}</Text>

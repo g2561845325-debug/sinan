@@ -23,7 +23,7 @@ function Stars({ label, value, onChange, disabled }: { disabled: boolean; label:
   const colors = useColors()
   return <View style={{ flexDirection: "row" }}>
     {[1,2,3,4,5].map(n => <Pressable key={n} accessibilityRole="button" accessibilityLabel={label + " " + n + " 星"}
-      disabled={disabled} accessibilityState={{ selected: value === n, disabled }} onPress={() => onChange(n)}
+      disabled={disabled} aria-pressed={value === n} accessibilityState={{ selected: value === n, disabled }} onPress={() => onChange(n)}
       style={{ width: 44, height: 44, justifyContent: "center", alignItems: "center" }}>
       <Star size={28} color={n <= value ? colors.gold : colors.mutedLight} fill={n <= value ? colors.gold : "none"} />
     </Pressable>)}

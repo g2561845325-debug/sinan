@@ -29,6 +29,8 @@ export default function RegisterScreen() {
     return () => {
       live = false
       setPassword("")
+      setEmail("")
+      setInviteCode("")
       setConfirmPassword("")
       setVerificationCode("")
       setNotice("")

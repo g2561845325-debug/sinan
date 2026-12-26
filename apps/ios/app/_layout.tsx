@@ -18,14 +18,14 @@ function MainTabs() {
   const [root] = useSegments() as string[]
   if (root === "login" || root === "register") return null
   const selected = !root || root === "community" || root === "index" ? "/"
-    : ["me", "support", "login", "register"].includes(root) ? "/me" : "/search"
+    : ["me", "support", "notifications", "login", "register"].includes(root) ? "/me" : "/search"
   return (
     <View accessibilityRole="tablist" style={[styles.bar, { paddingBottom: Math.max(bottom, 6) }]}>
       {destinations.map(({ title, href, Icon }) => {
         const active = selected === href
         const color = active ? COLORS.primaryForeground : COLORS.muted
         return <Pressable key={href} accessibilityRole="tab" accessibilityLabel={title}
-          accessibilityState={{ selected: active }} style={styles.item} onPress={() => router.navigate(href === "/search" ? { pathname: href, params: { intent: "" } } : href)}>
+          aria-selected={active} accessibilityState={{ selected: active }} style={styles.item} onPress={() => router.navigate(href === "/search" ? { pathname: href, params: { intent: "" } } : href)}>
           <View style={[styles.icon, active && styles.active]}><Icon size={21} color={color} /></View>
           <Text style={{ color, fontSize: 12, fontWeight: active ? "700" : "500" }}>{title}</Text>
         </Pressable>

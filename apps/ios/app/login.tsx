@@ -8,11 +8,55 @@ import { SolidButton } from "../components/SolidButton"
 import { AppFooter } from "../components/AppShellBits"
 import { SolidCard } from "../components/SolidCard"
 import { SolidInput } from "../components/SolidInput"
-import { login } from "../lib/api"
+import { login, requestPasswordReset } from "../lib/api"
 import { getSafeAppPath } from "../lib/navigation"
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 const PHONE_RE = /^1[3-9]\d{9}$/
+
+function loginHint(next: string) {
+  if (next.endsWith("/ratings")) return "登录后继续给公司打分"
+  if (next.includes("compose=1")) return "登录后继续发帖"
+  if (next.includes("replyTo=")) return "登录后继续回复"
+  if (next === "/notifications") return "登录后查看回复和审核结果"
+  if (next === "/me") return "登录后查看你的打分和帖子"
+  return "选工作，先听在场的人"
+}
+
+function Recovery({ email, setEmail, back }: { email: string; setEmail: (email: string) => void; back: () => void }) {
+  const S = useStyles()
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState("")
+  const [notice, setNotice] = useState("")
+  async function send() {
+    if (busy || notice) return
+    setError("")
+    if (!EMAIL_RE.test(email.trim())) return setError("请输入有效邮箱")
+    setBusy(true)
+    try {
+      const response = await requestPasswordReset(email.trim().toLowerCase())
+      setNotice(response.message)
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "找回密码暂不可用，请稍后再试")
+    } finally { setBusy(false) }
+  }
+
+  return <SolidCard variant="elevated" style={S.card}>
+    <Text style={S.title}>找回密码</Text>
+    <View style={S.form}>
+      <Text style={S.subtitle}>输入注册邮箱，通过邮件中的链接设置新密码，再返回这里登录。</Text>
+      <Field label="注册邮箱">
+        <SolidInput accessibilityLabel="注册邮箱" editable={!busy} value={email} maxLength={254} keyboardType="email-address"
+          autoCapitalize="none" autoCorrect={false} autoComplete="email" placeholder="name@example.com"
+          onChangeText={value => { setEmail(value); setNotice(""); setError("") }} returnKeyType="send" onSubmitEditing={send} />
+      </Field>
+      {!!error && <Text accessibilityRole="alert" style={S.errorText}>{error}</Text>}
+      {notice ? <Text accessibilityLiveRegion="polite" style={S.subtitle}>{notice}</Text>
+        : <SolidButton title={busy ? "提交中…" : "发送重置链接"} disabled={busy} onPress={() => void send()} />}
+      <SolidButton title="返回登录" variant="secondary" onPress={back} />
+    </View>
+  </SolidCard>
+}
 
 export default function LoginScreen() {
   const S = useStyles()
@@ -25,13 +69,18 @@ export default function LoginScreen() {
   const [password, setPassword] = useState("")
   const [error, setError] = useState("")
   const [submitting, setSubmitting] = useState(false)
+  const [recovering, setRecovering] = useState(false)
 
   useFocusEffect(useCallback(() => () => {
     setPassword("")
     setError("")
+    setEmail("")
+    setPhone("")
+    setRecovering(false)
   }, []))
 
   async function submit() {
+    if (submitting) return
     setError("")
     if (mode === "email" && !EMAIL_RE.test(email.trim())) {
       setError("请输入有效邮箱")
@@ -62,14 +111,14 @@ export default function LoginScreen() {
   return (
     <ScrollView style={S.container} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets contentContainerStyle={[S.content, { paddingTop: Math.max(insets.top + 16, 32), paddingBottom: insets.bottom + 32 }]}>
       <SolidButton title="‹ 返回" variant="ghost" size="sm" style={{ alignSelf: "flex-start", minHeight: 44 }}
-        onPress={() => router.canGoBack() ? router.back() : router.replace("/")} />
-      <SolidCard variant="elevated" style={S.card}>
+        onPress={() => recovering ? setRecovering(false) : router.canGoBack() ? router.back() : router.replace("/")} />
+      {recovering ? <Recovery email={email} setEmail={setEmail} back={() => setRecovering(false)} /> : <SolidCard variant="elevated" style={S.card}>
         <View style={S.brand}>
           <View style={S.brandMark}>
             <BrandMark size={42} />
           </View>
           <Text style={S.title}>登录在场</Text>
-          <Text style={S.subtitle}>{nextPath.endsWith("/ratings") ? "登录后继续给公司打分" : nextPath.includes("compose=1") ? "登录后继续发帖" : nextPath.includes("replyTo=") ? "登录后继续回复" : nextPath === "/me" ? "登录后查看你的打分和帖子" : "选工作，先听在场的人"}</Text>
+          <Text style={S.subtitle}>{loginHint(nextPath)}</Text>
         </View>
 
         <View style={S.segment}>
@@ -80,7 +129,7 @@ export default function LoginScreen() {
         <View style={S.form}>
           {mode === "email" ? (
             <Field label="邮箱">
-              <SolidInput accessibilityLabel="邮箱" value={email} onChangeText={setEmail} placeholder="name@example.com" keyboardType="email-address" autoCapitalize="none" />
+              <SolidInput accessibilityLabel="邮箱" value={email} onChangeText={setEmail} placeholder="name@example.com" keyboardType="email-address" autoCapitalize="none" autoComplete="email" autoCorrect={false} maxLength={254} />
             </Field>
           ) : (
             <Field label="手机号">
@@ -89,11 +138,11 @@ export default function LoginScreen() {
           )}
 
           <Field label="密码">
-            <SolidInput accessibilityLabel="密码" value={password} onChangeText={setPassword} placeholder="至少 8 位字符" secureTextEntry />
+            <SolidInput accessibilityLabel="密码" value={password} onChangeText={setPassword} placeholder="至少 8 位字符" secureTextEntry autoComplete="current-password" returnKeyType="go" onSubmitEditing={submit} />
           </Field>
 
           {error ? (
-            <View style={S.errorBox}>
+            <View style={S.errorBox} accessibilityRole="alert">
               <Text style={S.errorText}>{error}</Text>
             </View>
           ) : null}
@@ -102,12 +151,13 @@ export default function LoginScreen() {
         </View>
 
         <View style={S.switchLine}>
-          <Text style={S.switchText}>还没有账号？</Text>
+          <SolidButton title="忘记密码？" size="sm" variant="ghost" disabled={submitting}
+            onPress={() => { setPassword(""); setError(""); setRecovering(true) }} />
           <Link replace href={{ pathname: "/register", params: { next: nextPath } }} asChild>
             <SolidButton title="注册" variant="ghost" size="sm" />
           </Link>
         </View>
-      </SolidCard>
+      </SolidCard>}
       <AppFooter />
     </ScrollView>
   )
@@ -126,7 +176,7 @@ function Field({ label, children }: { label: string; children: React.ReactNode }
 const useStyles = themed(COLORS => StyleSheet.create({
   container: { flex: 1, backgroundColor: COLORS.bg },
   content: { width: "100%", maxWidth: 510, alignSelf: "center", flexGrow: 1, justifyContent: "center", padding: 20, paddingBottom: 96 },
-  card: { padding: 28 },
+  card: { padding: 22 },
   brand: { alignItems: "center", gap: 8, marginBottom: 26 },
   brandMark: {
     width: 56,
@@ -136,9 +186,8 @@ const useStyles = themed(COLORS => StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
-  brandText: { fontSize: 24, fontWeight: "900", color: COLORS.primaryForeground },
   title: { fontSize: 22, fontWeight: "900", color: COLORS.ink },
-  subtitle: { fontSize: 14, color: COLORS.muted },
+  subtitle: { fontSize: 14, lineHeight: 22, color: COLORS.muted },
   segment: { flexDirection: "row", borderRadius: 18, backgroundColor: COLORS.surfaceHover, padding: 4, gap: 4 },
   segmentButton: { flex: 1, shadowOpacity: 0, elevation: 0 },
   form: { gap: 14, marginTop: 18 },
@@ -146,6 +195,5 @@ const useStyles = themed(COLORS => StyleSheet.create({
   label: { fontSize: 13, fontWeight: "800", color: COLORS.textSecondary },
   errorBox: { borderRadius: 14, backgroundColor: COLORS.dangerSoft, padding: 12 },
   errorText: { fontSize: 13, color: COLORS.danger, fontWeight: "700" },
-  switchLine: { flexDirection: "row", alignItems: "center", justifyContent: "center", marginTop: 20, gap: 4 },
-  switchText: { fontSize: 13, color: COLORS.muted },
+  switchLine: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", marginTop: 14, gap: 4 },
 }))

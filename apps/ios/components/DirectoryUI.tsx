@@ -5,7 +5,7 @@ type ButtonProps = Omit<PressableProps, "style"> & { label: string; active?: boo
 
 export function Action({ label, active, wide, ...props }: ButtonProps) {
   const S = useDirectoryStyles()
-  return <Pressable accessibilityRole="button" {...props}
+  return <Pressable accessibilityRole="button" aria-pressed={props.accessibilityState?.selected} {...props}
     accessibilityState={{ ...props.accessibilityState, disabled: !!props.disabled }}
     style={({ pressed }) => [S.button, active && S.active, wide && { flexGrow: 1 }, (pressed || props.disabled) && { opacity: 0.55 }]}>
     <Text style={[S.action, active && S.selectedText]}>{label}</Text>

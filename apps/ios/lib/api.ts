@@ -89,22 +89,40 @@ async function request<T>(
 ): Promise<T> {
   const token = await getToken()
   const fingerprint = path.includes("/reports") ? await getFingerprint() : null
-  const response = await fetch(`${API_URL}${path}`, {
-    credentials: "omit", // The app uses its own bearer session, including in Expo web.
-    ...init,
-    headers: {
-      Accept: "application/json",
-      "Content-Type": "application/json",
-      "X-Sinan-Client": "ios",
-      ...(fingerprint ? { "X-Sinan-Fingerprint": fingerprint } : {}),
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
-      ...init.headers,
-    },
-  })
-  const data = await response.json().catch(() => ({}))
-  if (!response.ok) throw new ApiError(data.error ?? `请求失败 (${response.status})`, response.status)
-  if (validate && !validate(data)) throw new ApiError("服务响应格式错误", 502)
-  return data as T
+  const controller = !init.signal ? new AbortController() : null
+  const writing = !!init.method && init.method !== "GET"
+  const timer = controller ? setTimeout(() => controller.abort(), writing ? 30000 : 15000) : undefined
+  try {
+    const response = await fetch(`${API_URL}${path}`, {
+      credentials: "omit", // The app uses its own bearer session, including in Expo web.
+      ...init,
+      signal: init.signal ?? controller?.signal,
+      headers: {
+        Accept: "application/json",
+        "Content-Type": "application/json",
+        "X-Sinan-Client": "ios",
+        ...(fingerprint ? { "X-Sinan-Fingerprint": fingerprint } : {}),
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        ...init.headers,
+      },
+    })
+    const data = await response.json().catch(() => null)
+    if (!response.ok) {
+      const message = typeof data?.error === "string" ? data.error : ""
+      if (response.status === 429) throw new ApiError("操作频繁，请稍后再试", 429)
+      if (response.status >= 500 && !/[一-鿿]/.test(message)) throw new ApiError("服务暂时不可用，请稍后重试", response.status)
+      if (path === "/api/auth/login" && /credentials/i.test(message)) throw new ApiError("账号或密码不正确，请重新输入", response.status)
+      throw new ApiError(message || `请求失败 (${response.status})`, response.status)
+    }
+    if (!data || (validate && !validate(data))) throw new ApiError("服务响应格式错误", 502)
+    return data as T
+  } catch (error) {
+    if (controller?.signal.aborted) throw new ApiError(writing ? "请求超时，请先确认是否已保存" : "请求超时，请稍后重试", 408)
+    if (error instanceof ApiError || init.signal?.aborted) throw error
+    throw new ApiError("网络连接失败，请检查网络后重试", 0)
+  } finally {
+    if (timer !== undefined) clearTimeout(timer)
+  }
 }
 
 async function persistSession(result: AuthApiResponse) {
@@ -119,6 +137,13 @@ export async function login(input: { email?: string; phone?: string; password: s
     { method: "POST", body: JSON.stringify(input) },
     isAuthApiResponse,
   ))
+}
+
+export function requestPasswordReset(email: string) {
+  return request<{ message: string }>("/api/auth/forgot-password", {
+    method: "POST", body: JSON.stringify({ email }),
+  }, (value): value is { message: string } => !!value && typeof value === "object"
+    && "message" in value && typeof value.message === "string" && !!value.message.trim())
 }
 
 export type RegistrationConfig = { emailDeliveryAvailable: boolean; inviteRequired: boolean }
@@ -312,10 +337,13 @@ export function forumFeed(companyId?: string, cursor?: string, view: ForumView =
   params.set(view === "following" || view === "mine" ? "feed" : "sort", view)
   return request<{ posts: ForumPost[]; nextCursor: string | null }>("/api/forum/posts?" + params)
 }
-export function forumThread(id: string, cursor?: string) {
-  const query = cursor ? "?cursor=" + encodeURIComponent(cursor) : ""
-  return request<{ post: ForumPost; replies: ForumReply[]; myReplies: ForumReply[]; nextCursor: string | null }>(
-    "/api/forum/posts/" + encodeURIComponent(id) + query)
+export function forumThread(id: string, cursor?: string, replyId?: string) {
+  const query = new URLSearchParams()
+  if (cursor) query.set("cursor", cursor)
+  if (replyId) query.set("replyId", replyId)
+  const suffix = query.toString()
+  return request<{ post: ForumPost; replies: ForumReply[]; myReplies: ForumReply[]; nextCursor: string | null; focusedReply?: ForumReply | null }>(
+    "/api/forum/posts/" + encodeURIComponent(id) + (suffix ? "?" + suffix : ""))
 }
 export function forumWrite(path: "posts" | `posts/${string}/replies`, input: Record<string, string>) {
   return request("/api/forum/" + path, { method: "POST", body: JSON.stringify(input) })
@@ -329,4 +357,58 @@ export function followedCompanies() {
 }
 export function followCompany(companyId: string, following: boolean) {
   return request<{ following: boolean }>("/api/forum/follows", { method: "PUT", body: JSON.stringify({ companyId, following }) })
+}
+
+export const feedbackLabels = {
+  privacy: "请移除姓名、联系方式等可识别个人的信息。",
+  conduct: "请描述具体事件，避免对个人作攻击性评价。",
+  context: "请补充亲身经历，或把不确定的内容改成具体问题。",
+  promotion: "请移除广告、引流链接或重复推广内容。",
+}
+
+export type ForumNotice = {
+  id: string; postId: string; replyId: string | null; title: string; kind: "moderation" | "reply"
+  status: string; feedback: keyof typeof feedbackLabels | null; createdAt: string; readAt: string | null
+}
+export type ForumInbox = { items: ForumNotice[]; unreadCount: number; nextCursor: string | null }
+
+const inboxPath = "/api/forum/notifications"
+// Reading a notice must never block navigation indefinitely on a poor connection.
+async function inboxRequest<T>(suffix: string, init: RequestInit, validate?: (value: unknown) => value is T) {
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), init.method === "PATCH" ? 6000 : 10000)
+  try {
+    return await request<T>(inboxPath + suffix, { ...init, signal: controller.signal }, validate)
+  } catch (error) {
+    if (controller.signal.aborted) throw new ApiError("消息请求超时，请重试", 408)
+    throw error
+  } finally { clearTimeout(timer) }
+}
+
+function validInbox(data: unknown): data is ForumInbox {
+  if (!data || typeof data !== "object") return false
+  return "items" in data && Array.isArray(data.items)
+    && data.items.every(row => row && typeof row.id === "string" && typeof row.postId === "string"
+      && typeof row.title === "string" && typeof row.status === "string"
+      && ["visible", "hidden", "rejected", "pending_review"].includes(row.status)
+      && (row.kind === "moderation" || row.kind === "reply")
+      && (row.feedback === null || (typeof row.feedback === "string" && Object.hasOwn(feedbackLabels, row.feedback)))
+      && (row.replyId === null || typeof row.replyId === "string")
+      && typeof row.createdAt === "string" && Number.isFinite(Date.parse(row.createdAt))
+      && (row.readAt === null || (typeof row.readAt === "string" && Number.isFinite(Date.parse(row.readAt)))))
+    && "nextCursor" in data && (data.nextCursor === null || typeof data.nextCursor === "string")
+    && "unreadCount" in data && typeof data.unreadCount === "number" && Number.isInteger(data.unreadCount) && data.unreadCount >= 0
+}
+export function forumInbox(cursor?: string) {
+  return inboxRequest<ForumInbox>(cursor ? "?cursor=" + encodeURIComponent(cursor) : "", {}, validInbox)
+}
+export async function forumUnreadCount() {
+  const { unreadCount } = await inboxRequest<{ unreadCount: number }>("?count=1", {})
+  if (!Number.isInteger(unreadCount) || unreadCount < 0) throw new ApiError("消息数量格式错误", 502)
+  return unreadCount
+}
+export function markForumRead(id?: string) {
+  return inboxRequest<{ ok: boolean }>("", {
+    method: "PATCH", body: JSON.stringify(id === undefined ? { all: true } : { id }),
+  }, (data): data is { ok: boolean } => !!data && typeof data === "object" && "ok" in data && data.ok === true)
 }

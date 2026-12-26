@@ -29,7 +29,7 @@ export function MyRatings() {
   }
 
   return <View>
-    <Pressable style={[S.row, { gap: 12, minHeight: 50 }]} accessibilityRole="button" accessibilityState={{ expanded: open }}
+    <Pressable style={[S.row, { gap: 12, minHeight: 50 }]} accessibilityRole="button" aria-expanded={open} accessibilityState={{ expanded: open }}
       onPress={() => {
         if (!open && !page) void load()
         setOpen(!open)
