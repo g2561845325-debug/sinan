@@ -1,8 +1,9 @@
-import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm"
+import { and, eq, isNull, sql } from "drizzle-orm"
 
+import { companyReviewPage } from "./company-review-page"
 import { companies } from "@/db/schema/companies"
 import { reviews } from "@/db/schema/reviews"
-import { companyReviewHistoryCount, independentCompanyRatingCondition, publicReviewCompanyCondition } from "./review-visibility"
+import { companyReviewHistoryCount, independentCompanyRatingCondition } from "./review-visibility"
 import type { Company, CompanyListItem, Review, ReviewListItem } from "@/lib/types"
 import { companies as mockCompanies } from "@/lib/mock-data"
 import { toPublicCompanyView } from "@/lib/server/company-view"
@@ -215,40 +216,22 @@ export async function getPublicCompanyDetail(
   }
 }
 
-export async function getPublicCompanyReviews(
-  companyId: string,
-  limit = 50,
-): Promise<ReviewListItem[]> {
+export async function getPublicCompanyReviewPage(companyId: string, limit = 12) {
+  const size = Math.min(Math.max(limit, 1), 50)
   if (!process.env.DATABASE_URL && process.env.NEXT_PUBLIC_APP_ENV !== "production") {
     const company = getMockCompany(companyId)
-    return company ? company.reviews.slice(0, Math.min(Math.max(limit, 1), 50)).map(mockReviewToListItem) : []
+    return { reviews: company ? company.reviews.slice(0, size).map(mockReviewToListItem) : [], nextCursor: null }
   }
 
-  const { db } = await import("@/db/client")
-  const [rows, authUser] = await Promise.all([
-    db
-      .select()
-      .from(reviews)
-      .where(
-        and(
-          eq(reviews.companyId, companyId),
-          inArray(reviews.status, ["visible", "limited_visible"]),
-          isNull(reviews.deletedAt),
-          publicReviewCompanyCondition(),
-        ),
-      )
-      .orderBy(desc(reviews.usefulCount), desc(reviews.createdAt), desc(reviews.id))
-      .limit(Math.min(Math.max(limit, 1), 50)),
-    getAuthUser(),
-  ])
+  const { visibleRows, metadata, nextCursor } = await companyReviewPage(companyId, "useful", size, getAuthUser())
+  return {
+    reviews: visibleRows.map(row => toReviewListItem(row, toPublicReviewView(row, metadata.get(row.id)))),
+    nextCursor,
+  }
+}
 
-  const blockedAuthors = await getBlockedReviewAuthorKeys(authUser?.userId)
-  const visibleRows = rows.filter((row) => !isReviewAuthorBlocked(row, blockedAuthors))
-  const metadata = await getPublicReviewMetadata(visibleRows, authUser?.userId)
-
-  return visibleRows.map((row) =>
-    toReviewListItem(row, toPublicReviewView(row, metadata.get(row.id)))
-  )
+export async function getPublicCompanyReviews(companyId: string, limit = 50): Promise<ReviewListItem[]> {
+  return (await getPublicCompanyReviewPage(companyId, limit)).reviews
 }
 
 export async function getPublicReviewDetail(

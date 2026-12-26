@@ -6,6 +6,7 @@ import { db } from "../../src/db/client"
 import { companies } from "../../src/db/schema/companies"
 import { reviews } from "../../src/db/schema/reviews"
 import { findPublicReview } from "../../src/lib/server/public-review-query"
+import { GET as companyHistory } from "../../src/app/api/companies/[id]/reviews/route"
 import { GET as list } from "../../src/app/api/reviews/route"
 import { GET as detail } from "../../src/app/api/reviews/[reviewId]/route"
 import { GET as discussions } from "../../src/app/api/reviews/[reviewId]/discussions/route"
@@ -129,6 +130,56 @@ test("nonpublic companies hide reviews from direct, global-list and discussion A
     }
   } finally {
     await db.delete(reviews).where(eq(reviews.companyId, company.id))
+    await db.delete(companies).where(eq(companies.id, company.id))
+  }
+})
+
+test("company review pages preserve microseconds and ordering in both sorts, including ties and masked entries", async () => {
+  const [company] = await db.insert(companies).values({ name: "分页 " + randomUUID(), city: "北京", industry: "软件", reviewStatus: "reviewable" }).returning()
+  const [viewer] = await db.insert(users).values({ email: randomUUID() + "@example.test" }).returning()
+  try {
+    const common = { companyId: company.id, authorUserId: viewer.id, authorLabel: "匿名", title: "隔离测试", content: "原文", directionScore: "8" }
+    const items = Array.from({ length: 25 }, (_, index) => ({
+      ...common, id: randomUUID(), micros: Math.floor(index / 3), usefulCount: index % 2,
+    }))
+    await db.insert(reviews).values(items.map(({ micros, ...item }, index) => ({
+      ...item, status: index === 3 ? "limited_visible" as const : "visible" as const,
+      maskedContent: index === 3 ? "已脱敏" : null,
+      createdAt: sql`timestamptz '2026-01-01T00:00:00Z' + ${micros}::int * interval '1 microsecond'`,
+    })))
+    await db.insert(reviews).values([{ ...common, status: "pending_review" }, { ...common, status: "visible", deletedAt: new Date() }])
+    const token = await signToken({ userId: viewer.id, role: viewer.role })
+    const page = (sort: string, cursor: string) => companyHistory(
+      new NextRequest("https://fixture.test/api/companies/" + company.id + "/reviews?" + new URLSearchParams({ sort, cursor, limit: "12" }),
+        { headers: { Authorization: "Bearer " + token } }),
+      { params: Promise.resolve({ id: company.id }) },
+    )
+    for (const sort of ["latest", "useful"]) {
+      const expected = [...items].sort((a, b) =>
+        (sort === "useful" ? b.usefulCount - a.usefulCount : 0) || b.micros - a.micros || (a.id < b.id ? 1 : -1))
+      const seen: string[] = []
+      let cursor = ""
+      for (const size of [12, 12, 1]) {
+        const result = await page(sort, cursor)
+        expect(result.status).toBe(200)
+        expect(result.headers.get("Cache-Control")).toContain("no-store")
+        const data = await result.json()
+        expect(data.reviews).toHaveLength(size)
+        for (const row of data.reviews) {
+          if (row.id === items[3].id) expect(row.content).toBe("已脱敏")
+          expect(row).not.toHaveProperty("authorUserId")
+          seen.push(row.id)
+        }
+        cursor = data.nextCursor ?? ""
+        if (seen.length === 12) expect((await page(sort === "latest" ? "useful" : "latest", cursor)).status).toBe(400)
+      }
+      expect(seen).toEqual(expected.map(item => item.id))
+      expect(cursor).toBe("")
+    }
+    expect((await page("latest", "not-valid")).status).toBe(400)
+  } finally {
+    await db.delete(reviews).where(eq(reviews.companyId, company.id))
+    await db.delete(users).where(eq(users.id, viewer.id))
     await db.delete(companies).where(eq(companies.id, company.id))
   }
 })

@@ -1,12 +1,16 @@
 "use client"
 
 import Link from "next/link"
+import { useInfiniteQuery } from "@tanstack/react-query"
+import { useAuth } from "@/lib/auth-context"
+import { mapPublicReview } from "@/lib/review-mappers"
+import { extractPublicDimensionScores } from "@/lib/review-questionnaire"
 import { ChevronDown, SlidersHorizontal } from "lucide-react"
 import { useMemo, useState } from "react"
 
 import { EmptyState } from "@/components/common/state-blocks"
 import { ReviewCard } from "@/components/review/review-card"
-import type { Review } from "@/lib/types"
+import type { Review, ReviewListItem } from "@/lib/types"
 
 const tabs = ["全部", "高赞", "最新", "低分", "薪资"] as const
 type FeedTab = (typeof tabs)[number]
@@ -21,10 +25,47 @@ function byTab(reviews: Review[], tab: FeedTab) {
   return reviews
 }
 
-export function CompanyReviewFeed({ companyId, reviews, reviewCount, previewLimit }: { companyId: string; reviews: Review[]; reviewCount?: number; previewLimit?: number }) {
+type ReviewBatch = { reviews: Review[]; nextCursor: string | null }
+type Props = { companyId: string; reviews: Review[]; reviewCount?: number; previewLimit?: number; initialCursor?: string | null }
+
+async function loadBatch(companyId: string, sort: string, cursor: string, signal: AbortSignal): Promise<ReviewBatch> {
+  const params = new URLSearchParams({ sort, limit: "12" })
+  if (cursor) params.set("cursor", cursor)
+  const res = await fetch(`/api/companies/${encodeURIComponent(companyId)}/reviews?${params}`, { cache: "no-store", signal })
+  if (!res.ok) throw new Error("评价加载失败")
+  const page: { reviews: (ReviewListItem & { questionnaire?: unknown })[]; nextCursor: string | null } = await res.json()
+  if (!Array.isArray(page.reviews) ||
+    (page.nextCursor !== null && (typeof page.nextCursor !== "string" || !page.nextCursor || page.nextCursor === cursor)) ||
+    page.reviews.some(r => !r?.id || r.companyId !== companyId || typeof r.title !== "string" ||
+      (r.tags != null && (!Array.isArray(r.tags) || !r.tags.every(t => typeof t === "string"))))) {
+    throw new Error("评价数据暂不可用")
+  }
+  return {
+    reviews: page.reviews.map(row => mapPublicReview({ ...row, dimensionScores: extractPublicDimensionScores(row.questionnaire) })),
+    nextCursor: page.nextCursor,
+  }
+}
+
+export function CompanyReviewFeed({ companyId, reviews: initial, reviewCount, previewLimit, initialCursor = null }: Props) {
+  const { user, loading } = useAuth()
   const [selectedTag, setSelectedTag] = useState<string>("")
   const [activeTab, setActiveTab] = useState<FeedTab>("全部")
   const [showMoreFilters, setShowMoreFilters] = useState(false)
+  const sort = activeTab === "最新" && initialCursor ? "latest" : "useful"
+  const pages = useInfiniteQuery({
+    queryKey: ["company-review-history", companyId, user?.id, sort, previewLimit],
+    initialPageParam: "",
+    initialData: sort === "useful" ? { pages: [{ reviews: initial, nextCursor: initialCursor }], pageParams: [""] } : undefined,
+    enabled: !loading && !!initialCursor,
+    staleTime: Infinity, gcTime: 0, retry: false,
+    queryFn: ({ pageParam, signal }) => loadBatch(companyId, sort, pageParam, signal),
+    getNextPageParam: page => page.nextCursor ?? undefined,
+  })
+  const reviews = useMemo(() => {
+    if (!initialCursor) return initial
+    const rows = pages.data?.pages.flatMap(page => page.reviews) ?? []
+    return Array.from(new Map(rows.map(row => [row.id, row])).values())
+  }, [initial, initialCursor, pages.data])
   const tags = useMemo(() => {
     const counter = new Map<string, number>()
     for (const review of reviews) {
@@ -40,6 +81,9 @@ export function CompanyReviewFeed({ companyId, reviews, reviewCount, previewLimi
     if (!selectedTag) return fromTab
     return fromTab.filter((review) => review.tags.includes(selectedTag))
   }, [activeTab, reviews, selectedTag])
+  const viewCount = reviewCount ?? filteredReviews.length
+  const more = pages.hasNextPage || (previewLimit && viewCount > reviews.length)
+  const filtering = selectedTag || activeTab === "低分" || activeTab === "薪资"
   const visibleReviews = previewLimit ? filteredReviews.slice(0, previewLimit) : filteredReviews
 
   return (
@@ -51,7 +95,7 @@ export function CompanyReviewFeed({ companyId, reviews, reviewCount, previewLimi
         </div>
         <label className="flex min-h-11 items-center gap-2 text-sm">
           显示
-          <select aria-label="评价分类" value={activeTab} onChange={(event) => setActiveTab(event.target.value as FeedTab)} className="min-h-11 rounded-lg border border-input bg-card px-3 focus-visible:outline-2 focus-visible:outline-ring">
+          <select aria-label="评价分类" value={activeTab} onChange={(event) => { setSelectedTag(""); setActiveTab(event.target.value as FeedTab) }} className="min-h-11 rounded-lg border border-input bg-card px-3 focus-visible:outline-2 focus-visible:outline-ring">
             {tabs.map((tab) => <option key={tab} value={tab}>{tab}</option>)}
           </select>
         </label>
@@ -94,14 +138,18 @@ export function CompanyReviewFeed({ companyId, reviews, reviewCount, previewLimi
       ) : null}
 
       <div className="flex items-center justify-between border-b border-border px-5 py-1.5">
-        <p className="text-sm text-muted-foreground">{(reviewCount ?? filteredReviews.length).toLocaleString()} 条评价</p>
+        <p role="status" className="text-sm text-muted-foreground">
+          {filtering ? `已加载 ${reviews.length} 条，符合筛选 ${filteredReviews.length} 条`
+            : more && !previewLimit ? `已加载 ${reviews.length} 条评价` : `${viewCount.toLocaleString()} 条评价`}
+        </p>
       </div>
 
-      {filteredReviews.length === 0 ? (
-        <EmptyState
-          title="这个分类下还没有评价。"
-          description="成为第一个补上这段经历的人。"
-        />
+      {pages.isPending ? <p role="status" className="p-5">正在加载评价…</p>
+        : pages.isError && !pages.isFetchNextPageError ? <div role="alert" className="p-5">
+          评价暂时无法加载。<button type="button" className="min-h-11 px-3 underline" onClick={() => void pages.refetch()}>重新加载</button>
+        </div> : filteredReviews.length === 0 ? (
+        <EmptyState title={more ? "已加载的评价中暂无匹配结果" : "暂无符合条件的评价"}
+          description={more ? "查看更多评价，或试试其他分类。" : "试试其他分类。"} />
       ) : (
         visibleReviews.map((review) => (
           <ReviewCard key={review.id} review={review} companyId={companyId} compact preview={Boolean(previewLimit)} className="rounded-none border-0 border-b border-border px-5 py-5 shadow-none last:border-b-0" />
@@ -110,11 +158,18 @@ export function CompanyReviewFeed({ companyId, reviews, reviewCount, previewLimi
 
       <div className="border-t border-border px-5 py-4 text-sm text-muted-foreground">
         {previewLimit ? (
-          <Link href={`/company/${companyId}/reviews`} className="flex items-center justify-center gap-1 font-medium text-foreground hover:text-primary-hover">
+          <Link href={`/company/${companyId}/reviews`} className="flex min-h-11 items-center justify-center gap-1 font-medium text-foreground hover:text-primary-hover">
             查看全部 {(reviewCount ?? filteredReviews.length).toLocaleString()} 条评价
             <ChevronDown className="size-4" aria-hidden="true" />
           </Link>
-        ) : filteredReviews.length > 3 ? "继续下滑，看更多过来人评价" : "已经看完这家公司的当前评价"}
+        ) : pages.hasNextPage ? <>
+          {pages.isFetchNextPageError && <p role="alert" className="mb-2 text-center text-destructive">更多评价加载失败，已读内容仍保留。</p>}
+          <button type="button" disabled={pages.isFetching} onClick={() => void pages.fetchNextPage({ cancelRefetch: false })}
+            className="flex min-h-11 w-full items-center justify-center gap-1 rounded-full border border-border font-medium text-foreground hover:bg-muted disabled:opacity-60">
+            {pages.isFetchingNextPage ? "正在加载…" : pages.isFetchNextPageError ? "重试加载更多评价" : "加载更多评价"}
+            <ChevronDown className="size-4" aria-hidden />
+          </button>
+        </> : pages.isSuccess ? "已显示全部可见评价" : null}
       </div>
     </div>
   )
