@@ -185,6 +185,8 @@
 @media (prefers-reduced-motion: reduce), (forced-colors: active) {
   .water-layer { display: none; }
   .flow-inbox, .forum-shade, .forum-drawer { transition: none !important; }
+  /* The global 0.01ms fallback still starts an outline transition on keyboard focus. */
+  .flow-inbox :is(button, a) { transition: none !important; }
 }
 @media (forced-colors: active) {
   .flow-reply:focus-within { outline: 2px solid Highlight; }
