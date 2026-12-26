@@ -6,6 +6,7 @@ import { useColors } from "../../../components/Appearance"
 import { SolidTopbar } from "../../../components/SinanPrimitives"
 import { Action, useDirectoryStyles } from "../../../components/DirectoryUI"
 import { ApiError, companyRating, getCompany, getSession, type EmployeeRating, type RatingResult } from "../../../lib/api"
+import { createHistoryReturn } from "../../../lib/historyReturn"
 
 const roles = [["current_employee","在职员工"], ["former_employee","前员工"], ["intern","实习生"]] as const
 const metrics = [["pay_worth","薪酬值得"], ["growth","成长空间"], ["leader","直属领导"], ["overtime_truth","加班真实度"], ["promise_delivery","承诺兑现"]] as const
@@ -18,6 +19,9 @@ type Draft = {
   scores: EmployeeRating["dimensions"]
   expires: number
 }
+
+type Choices = Pick<Draft, "role" | "stars" | "scores">
+const guestReturn = createHistoryReturn<Choices & { companyId: string }>()
 
 function Stars({ label, value, onChange, disabled }: { disabled: boolean; label: string; value: number; onChange: (v: number) => void }) {
   const colors = useColors()
@@ -51,7 +55,7 @@ function Editor({ id }: { id: string }) {
   const scroll = useRef<ScrollView>(null)
   const draft = useRef<Draft | null>(null)
   const [pendingDraft, setPendingDraft] = useState<Draft | null>(null)
-  function fill(value: Draft) {
+  function fill(value: Choices) {
     setRole(value.role)
     setStars(value.stars)
     setScores(value.scores)
@@ -73,9 +77,14 @@ function Editor({ id }: { id: string }) {
       setScores(result.mine?.dimensions ?? empty)
       const previous = draft.current
       draft.current = null
+      const returned = guestReturn.read()
+      if (returned || user) guestReturn.clear()
       if (previous && previous.expires > Date.now()) {
         if (previous.owner === user?.id) fill(previous)
         else if (!previous.owner && user) setPendingDraft(previous)
+      } else if (!user && !result.mine && returned?.companyId === id) {
+        // Browser Back can remount the screen. Only restore a guest on the original history entry.
+        fill(returned)
       }
     }).catch(() => { if (live) setError("暂时无法获取评分") })
     return () => { live = false }
@@ -86,7 +95,10 @@ function Editor({ id }: { id: string }) {
   function login() {
     // Keep only this company's choices in memory during the login round trip.
     // Never put a role or score into the return URL or persistent storage.
-    if (pending.length < 7) draft.current = { owner: account, role, stars, scores, expires: Date.now() + 15 * 60_000 }
+    if (pending.length < 7) {
+      draft.current = { owner: account, role, stars, scores, expires: Date.now() + 15 * 60_000 }
+      if (account === undefined && !data?.mine) guestReturn.save({ companyId: id, role, stars, scores })
+    }
     router.push({ pathname: "/login", params: { next: `/company/${id}/ratings` } })
   }
   async function save() {

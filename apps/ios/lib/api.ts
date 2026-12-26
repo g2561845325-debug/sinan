@@ -1,6 +1,7 @@
 import * as SecureStore from "expo-secure-store"
 import AsyncStorage from "@react-native-async-storage/async-storage"
 import { Platform } from "react-native"
+import { clearHistoryReturns } from "./historyReturn"
 import {
   isAuthApiResponse,
   isMyRatingsPage,
@@ -52,11 +53,20 @@ async function getToken() {
 }
 
 async function setToken(token: string) {
+  clearHistoryReturns()
   if (Platform.OS === "web") await AsyncStorage.setItem(TOKEN_KEY, token)
   else await SecureStore.setItemAsync(TOKEN_KEY, token)
 }
 
+const signOutListeners = new Set<() => void>()
+export function onSignOut(listener: () => void) {
+  signOutListeners.add(listener)
+  return () => { signOutListeners.delete(listener) }
+}
+
 async function deleteToken() {
+  clearHistoryReturns()
+  signOutListeners.forEach(listener => listener())
   if (Platform.OS === "web") await AsyncStorage.removeItem(TOKEN_KEY)
   else await SecureStore.deleteItemAsync(TOKEN_KEY)
 }
@@ -86,8 +96,9 @@ async function request<T>(
   path: string,
   init: RequestInit = {},
   validate?: (value: unknown) => value is T,
+  sessionToken?: string | null,
 ): Promise<T> {
-  const token = await getToken()
+  const token = sessionToken === undefined ? await getToken() : sessionToken
   const fingerprint = path.includes("/reports") ? await getFingerprint() : null
   const controller = !init.signal ? new AbortController() : null
   const writing = !!init.method && init.method !== "GET"
@@ -203,7 +214,7 @@ export async function searchCompanies(query = "") {
 }
 
 export async function getCompany(companyId: string) {
-  const result = await request(`/api/companies/${companyId}`, {}, isCompanyDetailApiResponse)
+  const result = await request(`/api/companies/${encodeURIComponent(companyId)}`, {}, isCompanyDetailApiResponse)
   return result.company
 }
 
@@ -279,18 +290,25 @@ export async function submitReview(input: {
   employmentStatus?: string
   recommendToJoin?: boolean
   questionnaire?: Record<string, unknown>
-  ratingDimensions: {
+  ratingDimensions: Partial<{
     pay_worth: number
     growth: number
     leader: number
     overtime_truth: number
     promise_delivery: number
+  }>
+}, owner: string) {
+  // Verify and send with the same bearer, even if another tab changes accounts.
+  const token = await getToken()
+  const session = await request("/api/auth/me", {}, isAuthApiResponse, token)
+  if (session.user?.id !== owner || token !== await getToken()) {
+    throw new ApiError("登录状态已变更，请重新确认账号", 401)
   }
-}) {
   return request(
     "/api/reviews",
     { method: "POST", body: JSON.stringify(input) },
     isReviewMutationApiResponse,
+    token,
   )
 }
 

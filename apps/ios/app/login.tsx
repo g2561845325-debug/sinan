@@ -15,6 +15,7 @@ const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 const PHONE_RE = /^1[3-9]\d{9}$/
 
 function loginHint(next: string) {
+  if (next === "/submit" || next.startsWith("/submit?")) return "登录后继续写匿名评价"
   if (next.endsWith("/ratings")) return "登录后继续给公司打分"
   if (next.includes("compose=1")) return "登录后继续发帖"
   if (next.includes("replyTo=")) return "登录后继续回复"
