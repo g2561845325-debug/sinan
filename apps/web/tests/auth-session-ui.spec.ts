@@ -152,3 +152,44 @@ for (const action of ["login", "register"] as const) test(`a failed ${action} do
     await expect(page.getByRole("button", { name: "退出登录", exact: true })).toBeVisible()
   } finally { release() }
 })
+
+for (const fallback of [false, true]) {
+  test("switching accounts in another tab clears confirmation via " + (fallback ? "storage" : "broadcast"), async ({ context, page }) => {
+    if (fallback) await context.addInitScript(() => Object.defineProperty(window, "BroadcastChannel", { value: undefined }))
+    const other = { ...user, id: "other-viewer", displayName: "另一位成员" }
+    let current = user
+    let verified = 0
+    const sent: string[] = []
+    const login = await context.newPage()
+    await page.route("**/api/auth/me", route => {
+      verified++
+      return route.fulfill({ json: { user: current } })
+    })
+    await page.route("**/api/me/account", route => {
+      sent.push(route.request().headers()["x-sinan-form-owner"])
+      return route.fulfill({ status: 409, json: { error: "模拟请求已拦截" } })
+    })
+    await login.route("**/api/auth/me", route => route.fulfill({ json: { user: current === user ? null : current } }))
+    await login.route("**/api/auth/login", route => {
+      current = other
+      return route.fulfill({ json: { user: other } })
+    })
+    await page.goto("/settings/account")
+    const field = page.locator("#delete-confirmation")
+    await field.fill("DELETE")
+    await login.goto("/login?next=/settings/account")
+    await login.getByLabel("邮箱", { exact: true }).fill("isolated@example.test")
+    await login.getByLabel("密码", { exact: true }).fill("IsolatedFixture123!")
+    await login.getByRole("button", { name: "登录", exact: true }).click()
+    await expect.poll(() => verified).toBe(2)
+    await expect(field).toHaveValue("")
+    const remove = page.getByRole("button", { name: "永久注销账号" })
+    await expect(remove).toBeDisabled()
+    expect(sent).toEqual([])
+    await field.fill("DELETE")
+    await remove.click()
+    await expect(page.getByText("模拟请求已拦截")).toBeVisible()
+    expect(sent).toEqual([other.id])
+    await login.close()
+  })
+}

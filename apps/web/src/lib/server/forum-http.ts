@@ -1,3 +1,4 @@
+import { matchesFormOwner, ownerChanged } from "@/lib/form-owner"
 import { NextResponse } from "next/server"
 import type { z } from "zod"
 import { ForumError } from "@/lib/forum"
@@ -19,7 +20,9 @@ export async function forumRoute(action: () => Promise<Response>) {
 export async function forumUser(request: import("next/server").NextRequest, moderator = false) {
   const origin = request.headers.get("origin")
   if (origin && !forumOriginAllowed(origin, request.url, request.headers.get("host"))) throw new ForumError(403, "请从本站提交")
-  return moderator ? requireModerator(request) : requireAuthUser(request)
+  const viewer = await (moderator ? requireModerator(request) : requireAuthUser(request))
+  if (!matchesFormOwner(request, viewer.userId)) throw new ForumError(409, ownerChanged)
+  return viewer
 }
 export function forumOriginAllowed(origin: string, requestUrl: string, host: string | null) {
   try {

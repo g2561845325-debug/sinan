@@ -1,3 +1,4 @@
+import { matchesFormOwner, ownerChanged } from "@/lib/form-owner"
 import { and, eq, isNull } from "drizzle-orm"
 import { NextRequest, NextResponse } from "next/server"
 import { z } from "zod"
@@ -37,6 +38,7 @@ async function handler(request: NextRequest, { params }: Context) {
       return NextResponse.json({ summary, mine: own[0] ?? null }, { headers })
     }
     if (!user) return fail("请先登录", 401)
+    if (!matchesFormOwner(request, user.userId)) return fail(ownerChanged, 409)
     if (request.headers.get("content-type")?.split(";", 1)[0].trim().toLowerCase() !== "application/json") return fail("请检查评分格式", 415)
     const parsed = input.safeParse(await request.json().catch(() => null))
     if (!parsed.success) return fail("请填写身份、总体评分和全部五项评分", 400)

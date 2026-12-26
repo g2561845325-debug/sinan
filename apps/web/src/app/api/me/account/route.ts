@@ -1,3 +1,4 @@
+import { matchesFormOwner, ownerChanged } from "@/lib/form-owner"
 import { and, asc, count, eq, inArray, isNull, or, sql } from "drizzle-orm"
 import { NextRequest, NextResponse } from "next/server"
 
@@ -37,6 +38,10 @@ export async function DELETE(request: NextRequest) {
   } catch (error) {
     if (error instanceof Response) return error
     throw error
+  }
+
+  if (!matchesFormOwner(request, authUser.userId)) {
+    return NextResponse.json({ error: ownerChanged }, { status: 409, headers: { "Cache-Control": "private, no-store" } })
   }
 
   let body: { confirmation?: unknown }

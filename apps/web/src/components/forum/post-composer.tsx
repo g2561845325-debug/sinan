@@ -21,10 +21,11 @@ type Props = { composerRef: Ref<ComposerHandle>; inline: boolean; companyId: str
 export function PostComposer(props: Props) {
   const { user, loading } = useAuth()
   if (loading) return props.inline && <div className="h-16 border-b border-border" aria-busy="true" />
-  return <ComposerForm key={(user?.id || "guest") + ":" + props.companyId} {...props} signedIn={!!user} />
+  return <ComposerForm key={(user?.id || "guest") + ":" + props.companyId} {...props} owner={user?.id} />
 }
 
-function ComposerForm({ composerRef, companyId: initialCompanyId, selected, returnTo, inline, signedIn }: Props & { signedIn: boolean }) {
+function ComposerForm({ composerRef, companyId: initialCompanyId, selected, returnTo, inline, owner }: Props & { owner?: string }) {
+  const signedIn = !!owner
   // During a client transition window.location can still refer to the
   // company overview. Read the incoming URL from the App Router instead.
   const params = useSearchParams()
@@ -108,7 +109,7 @@ function ComposerForm({ composerRef, companyId: initialCompanyId, selected, retu
     if (!parsed.success) { setError(parsed.error.issues[0].message); return }
     busy.current = true; setSaving(true); setError("")
     try {
-      const result = await forumFetch<{ post: { id: string; status: string } }>("/api/forum/posts", forumBody("POST", parsed.data))
+      const result = await forumFetch<{ post: { id: string; status: string } }>("/api/forum/posts", forumBody("POST", parsed.data, owner))
       if (!result.post?.id || !["pending_review", "visible", "hidden", "rejected"].includes(result.post.status)) throw new Error("未能确认发帖结果，请重试")
       router.push(`/community/${result.post.id}`)
     } catch (e) { setError(e instanceof Error ? e.message : "发帖失败，请重试") }

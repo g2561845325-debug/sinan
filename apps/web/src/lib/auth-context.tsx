@@ -52,6 +52,7 @@ export type RegisterParams = {
 // ── Context ────────────────────────────────────────────────────────────────
 
 const AuthContext = createContext<AuthState | null>(null)
+const sessionEvent = "sinan.web.session-change"
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<AuthUser | null>(null)
@@ -60,8 +61,22 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [loggingOut, setLoggingOut] = useState(false)
   const sessionRevision = useRef(0)
   const logoutLock = useRef(false)
+  const channel = useRef<BroadcastChannel | null>(null)
   const queryClient = useQueryClient()
   const router = useRouter()
+
+  // Only send an invalidation signal. Neither the user id nor any session
+  // credential belongs in browser messages, shared storage or a URL.
+  const announceChange = useCallback(() => {
+    try {
+      if (channel.current) {
+        channel.current.postMessage("refresh")
+        return
+      }
+      localStorage.setItem(sessionEvent, String(Date.now()))
+      localStorage.removeItem(sessionEvent)
+    } catch { /* Another tab may disallow storage. Write routes still check the editor. */ }
+  }, [])
 
   // Only call after a confirmed server-side sign-out or account deletion.
   const clearSession = useCallback(() => {
@@ -71,7 +86,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setUser(null)
     setSessionUnavailable(false)
     setLoading(false)
-  }, [queryClient])
+    announceChange()
+  }, [queryClient, announceChange])
 
   const refresh = useCallback(async () => {
     const revision = ++sessionRevision.current
@@ -98,6 +114,36 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (sessionRevision.current === 0) void refresh()
   }, [refresh])
 
+  useEffect(() => {
+    function revalidate() {
+      // A cookie is shared across windows. Remove the old viewer and all
+      // private queries immediately, including if the new lookup fails.
+      setUser(null)
+      setSessionUnavailable(false)
+      void queryClient.cancelQueries()
+      queryClient.clear()
+      void refresh()
+    }
+    function storage(event: StorageEvent) {
+      if (event.key === sessionEvent && event.newValue !== null) revalidate()
+    }
+    function restored(event: PageTransitionEvent) {
+      if (event.persisted) revalidate()
+    }
+    try {
+      channel.current = new BroadcastChannel(sessionEvent)
+      channel.current.onmessage = event => { if (event.data === "refresh") revalidate() }
+    } catch { /* Use the storage event on older browsers. */ }
+    window.addEventListener("storage", storage)
+    window.addEventListener("pageshow", restored)
+    return () => {
+      channel.current?.close()
+      channel.current = null
+      window.removeEventListener("storage", storage)
+      window.removeEventListener("pageshow", restored)
+    }
+  }, [queryClient, refresh])
+
   const login = useCallback(async (params: LoginParams) => {
     try {
       const res = await fetch("/api/auth/login", {
@@ -114,13 +160,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       queryClient.clear()
       setUser(data.user)
       setSessionUnavailable(false)
+      announceChange()
       return {}
     } catch {
       return { error: "网络错误，请稍后重试" }
     } finally {
       setLoading(false)
     }
-  }, [queryClient])
+  }, [queryClient, announceChange])
 
   const register = useCallback(async (params: RegisterParams) => {
     try {
@@ -138,13 +185,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       queryClient.clear()
       setUser(data.user)
       setSessionUnavailable(false)
+      announceChange()
       return {}
     } catch {
       return { error: "网络错误，请稍后重试" }
     } finally {
       setLoading(false)
     }
-  }, [queryClient])
+  }, [queryClient, announceChange])
 
   const logout = useCallback(async () => {
     if (logoutLock.current) return

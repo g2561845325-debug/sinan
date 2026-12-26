@@ -8,6 +8,7 @@
  * a visible failure; silently creating a local review would mislead users
  * into believing content had been submitted for moderation.
  */
+import { formHeaders } from "@/lib/form-owner"
 import type { Review } from "@/lib/types"
 
 // ---------------------------------------------------------------------------
@@ -115,13 +116,14 @@ export async function toggleReviewUsefulData(
 }
 
 export async function submitReviewData(
-  input: SubmitReviewInput
+  input: SubmitReviewInput,
+  owner?: string,
 ): Promise<SubmitReviewResult> {
   try {
     const res = await fetch("/api/reviews", {
       method: "POST",
       credentials: "include",
-      headers: { "Content-Type": "application/json" },
+      headers: formHeaders(owner),
       body: JSON.stringify(input),
     })
 
