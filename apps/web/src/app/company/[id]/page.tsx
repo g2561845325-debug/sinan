@@ -3,6 +3,7 @@ import { ArrowUpRight } from "lucide-react"
 import { notFound } from "next/navigation"
 
 import { CompanyDecisionInsights } from "@/components/company/company-decision-insights"
+import { CompanyRatingOverview } from "@/components/company/rating-summary"
 import { CompanyDiscussionPreview } from "@/components/company/company-discussion-preview"
 import { CompanyPageHeader } from "@/components/company/company-page-header"
 import { CompanyDimensionSummaryPanel } from "@/components/company/company-dimension-summary"
@@ -53,22 +54,23 @@ export default async function CompanyPage({ params }: { params: Promise<{ id: st
   }
 
   return (
-    <section className="min-h-[calc(100vh-160px)] bg-muted px-4 pb-12 pt-4 sm:px-8 sm:pt-6">
+    <section className="min-h-[calc(100vh-160px)] bg-background px-4 pb-12 sm:px-8 sm:pt-2">
       <div className="mx-auto w-full max-w-page">
       <CompanyPageHeader company={company} active="概览" />
 
-      <div className="mt-8 grid gap-8 min-[1200px]:grid-cols-[minmax(0,1fr)_280px]">
-        <div className="min-w-0 rounded-lg border border-border bg-card p-5 sm:p-7">
+      <div className="mt-4 grid items-start gap-5 sm:mt-6 sm:gap-8 min-[1200px]:grid-cols-[minmax(0,1fr)_280px]">
+        <div className="min-w-0 rounded-xl border border-border bg-card px-4 py-3 sm:p-6">
           <CompanyDiscussionPreview companyId={company.id} />
-          <h2 className="mb-5 mt-6 text-xl font-semibold">评价概览</h2>
+          <h2 className="mb-3 mt-4 text-lg font-bold">评价概览</h2>
           {mappedReviews.length === 0 ? (
-            <div className="border-y border-border py-10">
-              <h3 className="text-lg font-semibold">暂无评价</h3>
-              <Link href={`/submit/review?companyId=${encodeURIComponent(company.id)}`} className="mt-4 inline-flex min-h-11 items-center gap-2 text-sm font-semibold text-primary-deep hover:underline">分享你的经历<ArrowUpRight className="size-4" aria-hidden="true" /></Link>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="text-sm text-muted-foreground">暂无评价</h3>
+              <Link href={`/submit/review?companyId=${encodeURIComponent(company.id)}`} className="inline-flex min-h-11 items-center gap-2 text-sm font-semibold text-primary-deep hover:underline">分享你的经历<ArrowUpRight className="size-4" aria-hidden="true" /></Link>
             </div>
           ) : <div data-testid="company-review-feed" className="min-w-0"><CompanyReviewFeed companyId={company.id} reviews={mappedReviews} reviewCount={company.reviewCount ?? mappedReviews.length} previewLimit={1} /></div>}
+          {(company.ratingCount ?? 0) > 0 && <CompanyRatingOverview id={company.id} />}
           {reviewCount > 0 ? <div className="mt-6"><CompanyDecisionInsights company={company} /></div> : null}
-          <div className="mt-6"><CompanyDimensionSummaryPanel dimensions={company.dimensionSummary} /></div>
+          {company.dimensionSummary?.some(item => item.count > 0) && <div className="mt-6"><CompanyDimensionSummaryPanel dimensions={company.dimensionSummary} /></div>}
           {reviewCount > 0 ? <div className="mt-8">
             <DepartmentInsights insights={departmentInsights} />
             <PromiseRecords companyId={company.id} />

@@ -35,7 +35,7 @@ export function CompanyEvidenceRail({ company }: { company: CompanyListItem }) {
         <dl className="mt-3 grid grid-cols-2 gap-2">
           {axes.map(([key, label, options]) => {
             const value = company.cbti?.axes[key]
-            return <div key={key} className="rounded-xl bg-card p-3 text-sm">
+            return <div key={key} className="rounded-xl bg-muted p-3 text-sm">
               <dt className="text-xs text-muted-foreground">{label}</dt>
               <dd className="mt-1 font-medium">{value ? ({
                 R: "快节奏", S: "稳节奏", P: "重流程", F: "更灵活",
@@ -58,7 +58,7 @@ export function CompanyEvidenceRail({ company }: { company: CompanyListItem }) {
       </section>
       <CompanyIdentityFacts company={company} />
       <section className="border-b border-border py-6 min-[1200px]:pt-0">
-        <h2 className="text-lg font-semibold">评分分布</h2>
+        <h2 className="text-lg font-semibold">长评价评分分布</h2>
         {hasDistribution ? (
           <>
             <p className="mt-1 text-sm text-muted-foreground">方向评分 · 满分 10 分</p>
@@ -74,7 +74,7 @@ export function CompanyEvidenceRail({ company }: { company: CompanyListItem }) {
               ))}
             </div>
           </>
-        ) : <p className="mt-3 text-sm text-muted-foreground">评分样本积累中，暂不展示分布。</p>}
+        ) : <p className="mt-3 text-sm text-muted-foreground">暂无可用于统计的长评价。</p>}
       </section>
 
       <section className="border-b border-border py-6" data-testid="company-recommendation-panel">

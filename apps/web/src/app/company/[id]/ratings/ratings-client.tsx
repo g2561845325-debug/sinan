@@ -22,7 +22,7 @@ export function RatingsClient({ company }: { company: CompanyListItem }) {
   const hydrated = useSyncExternalStore(subscribeToHydration, clientReady, serverReady)
   const [score, setScore] = useState<number | null>(null)
   return (
-    <section className="min-h-[calc(100vh-160px)] bg-muted px-4 py-4 sm:px-8 sm:py-6"><div className="mx-auto w-full max-w-page">
+    <section className="min-h-[calc(100vh-160px)] bg-background px-4 pb-6 pt-3 sm:px-8 sm:pt-2"><div className="mx-auto w-full max-w-page">
       <CompanyPageHeader company={company} active="评分" />
       <div className="mt-4"><RatingForm id={company.id} /></div>
       <details className="mt-4">

@@ -32,7 +32,7 @@ export function FollowCompany({ id, name }: { id: string; name: string }) {
     disabled={loading || (!!user && follows.isPending) || save.isPending}
     className="grid size-11 place-items-center rounded-full text-muted-foreground hover:bg-muted aria-pressed:text-primary-deep"
     onClick={() => {
-      if (!user) router.push(withNext("/login", "/companies" + window.location.search))
+      if (!user) router.push(withNext("/login", (window.location.pathname === "/search" ? "/search" : "/companies") + window.location.search))
       else if (!follows.data) void follows.refetch()
       else save.mutate()
     }}>

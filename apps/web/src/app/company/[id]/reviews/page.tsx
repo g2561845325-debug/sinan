@@ -24,7 +24,7 @@ export default async function CompanyReviewsPage({ params }: { params: Promise<{
   const mappedReviews = reviews.map(mapPublicReview)
 
   return (
-    <section className="min-h-[calc(100vh-160px)] bg-muted px-4 py-4 sm:px-8 sm:py-6"><div className="mx-auto w-full max-w-page">
+    <section className="min-h-[calc(100vh-160px)] bg-background px-4 pb-6 pt-3 sm:px-8 sm:pt-2"><div className="mx-auto w-full max-w-page">
       <CompanyPageHeader company={company} active="评价" />
       <div className="mt-6 rounded-xl border border-border bg-card p-5 sm:p-7">
       {mappedReviews.length === 0 ? (
